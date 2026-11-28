@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { serverApi, ServerAuditLog, ServerUsageLimits } from '@/lib/api';
+import { formatAuditAction, formatAuditDetails } from '@/lib/audit-format';
 import { adminApi, AdminManagedUser, KbFileRecord } from '@/lib/admin-api';
-import { StatCard, EmptyState, DemoBanner } from '@/components/ui/Primitives';
+import { StatCard, EmptyState, ConfirmDialog } from '@/components/ui/Primitives';
 import { useToast, isExpectedSilentError } from '@/components/ui/ToastProvider';
 
 export default function AdminDashboardPage() {
@@ -12,9 +13,36 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<AdminManagedUser[]>([]);
   const [logs, setLogs] = useState<ServerAuditLog[]>([]);
+  const [planRequests, setPlanRequests] = useState<
+    Array<{
+      id: string;
+      userId: string;
+      username: string;
+      targetPlanId: string;
+      billingCycle: string;
+      paymentMethod: string;
+      transactionId: string;
+      status: string;
+      createdAt: number;
+    }>
+  >([]);
+  const [planConfirm, setPlanConfirm] = useState<{
+    userId: string;
+    username: string;
+    plan: string;
+    decision: 'approved' | 'rejected';
+  } | null>(null);
   const [kbFiles, setKbFiles] = useState<KbFileRecord[]>([]);
   const [limits, setLimits] = useState<ServerUsageLimits | null>(null);
   const [health, setHealth] = useState<{ status: string; latencyMs: number } | null>(null);
+  const [decidingUserId, setDecidingUserId] = useState<string | null>(null);
+  const [customTrialCount, setCustomTrialCount] = useState<Record<string, string>>({});
+  const [trialConfirm, setTrialConfirm] = useState<{
+    userId: string;
+    username: string;
+    decision: 'approved' | 'rejected';
+    allowance: number;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -22,7 +50,7 @@ export default function AdminDashboardPage() {
       setLoading(true);
       const t0 = Date.now();
       try {
-        const [uRes, lRes, kbRes, limRes, hRes] = await Promise.all([
+        const [uRes, lRes, kbRes, limRes, hRes, prRes] = await Promise.all([
           adminApi.listUsers().catch((err) => {
             if (!isExpectedSilentError(err)) {
               showToast({ type: 'error', key: 'admin-dash-users', message: 'Could not load user counts.' });
@@ -33,6 +61,7 @@ export default function AdminDashboardPage() {
           adminApi.getKbFiles().catch(() => [] as KbFileRecord[]),
           serverApi.admin.getUsageLimits().catch(() => null),
           serverApi.health().catch(() => ({ status: 'unreachable' })),
+          serverApi.admin.getPlanRequests().catch(() => []),
         ]);
         if (!cancelled) {
           setUsers(uRes);
@@ -40,6 +69,7 @@ export default function AdminDashboardPage() {
           setKbFiles(kbRes);
           setLimits(limRes);
           setHealth({ status: hRes.status, latencyMs: Date.now() - t0 });
+          setPlanRequests(prRes);
           setLoading(false);
         }
       } catch {
@@ -47,19 +77,52 @@ export default function AdminDashboardPage() {
       }
     }
     load();
+    const onRefresh = () => {
+      void load();
+    };
+    window.addEventListener('nothi_admin_refresh', onRefresh);
     return () => {
       cancelled = true;
+      window.removeEventListener('nothi_admin_refresh', onRefresh);
     };
   }, [showToast]);
 
   const totalChats = users.reduce((s, u) => s + (u.chatCount || 0), 0);
   const tokensToday = users.reduce((s, u) => s + (u.recordedTokensToday || 0), 0);
-  const indexedKb = kbFiles.filter((f) => f.status === 'indexed').length;
-  const verifiedKb = kbFiles.filter((f) => f.verifiedForCitation).length;
-  const failedLogs = logs.filter((l) => l.action.toLowerCase().includes('fail')).length;
+  const pendingTrials = users.filter((u) => u.trialStatus === 'pending').length;
   const activeUsers = users.filter((u) => u.status === 'active').length;
 
   const maxTokensUser = Math.max(1, ...users.map((u) => u.recordedTokensToday || 0));
+  const pendingTrialUsers = users.filter((u) => u.trialStatus === 'pending');
+
+  const handleTrialDecision = async (userId: string, username: string, decision: 'approved' | 'rejected', allowance = 3) => {
+    setDecidingUserId(userId);
+    try {
+      await serverApi.admin.decideTrial(userId, decision, decision === 'approved' ? allowance : undefined);
+      const [uRes, lRes] = await Promise.all([
+        adminApi.listUsers(),
+        serverApi.admin.getAuditLogs().catch(() => logs),
+      ]);
+      setUsers(uRes);
+      setLogs(lRes);
+      showToast({
+        type: 'success',
+        key: `dash-trial-${userId}`,
+        message:
+          decision === 'approved'
+            ? `Approved trial for ${username} (${allowance} messages).`
+            : `Rejected trial for ${username}.`,
+      });
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        key: `dash-trial-err-${userId}`,
+        message: err instanceof Error ? err.message : 'Could not process trial decision.',
+      });
+    } finally {
+      setDecidingUserId(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -72,6 +135,9 @@ export default function AdminDashboardPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <span className="px-3 py-1 rounded-full bg-paper-light border border-border text-xs font-mono text-ink-muted">
+            v1.2.0 • {health?.status === 'ok' ? `API OK (${health.latencyMs}ms)` : 'API Offline'}
+          </span>
           <Link
             href="/admin/users"
             className="px-4 py-2 rounded-lg bg-[#181c20] text-[#f5f0e8] text-xs font-sans font-semibold hover:bg-[#252b31] transition-colors"
@@ -86,8 +152,6 @@ export default function AdminDashboardPage() {
           </Link>
         </div>
       </div>
-
-      {adminApi.isMockActive && <DemoBanner />}
 
       {/* KPI Cards */}
       {loading ? (
@@ -106,9 +170,15 @@ export default function AdminDashboardPage() {
           />
           <StatCard
             accent="admin"
+            label="Pending Trial Requests"
+            value={pendingTrials}
+            hint={pendingTrials > 0 ? 'Awaiting admin decision' : 'No pending requests'}
+          />
+          <StatCard
+            accent="admin"
             label="Chats & Incoming Sessions"
             value={totalChats}
-            hint={`${failedLogs} failed events logged`}
+            hint={`${kbFiles.length} KB documents`}
           />
           <StatCard
             accent="admin"
@@ -116,13 +186,165 @@ export default function AdminDashboardPage() {
             value={tokensToday.toLocaleString()}
             hint={limits ? `Budget: ${limits.dailyTokenBudget.toLocaleString()}/user` : undefined}
           />
-          <StatCard
-            accent="admin"
-            label="Knowledge Base Files"
-            value={`${indexedKb}/${kbFiles.length}`}
-            hint={`${verifiedKb} verified for citation • API ${health?.status === 'ok' ? `${health.latencyMs}ms` : 'offline'}`}
-          />
         </div>
+      )}
+
+      {/* Pending Plan Upgrade Requests Queue */}
+      {!loading && planRequests.some((r) => r.status === 'pending') && (
+        <section className="p-5 rounded-xl border border-green-deep/40 bg-green-deep/5 space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+            <h2 className="font-heading text-lg font-bold text-ink">
+              Pending Plan Upgrade Requests ({planRequests.filter((r) => r.status === 'pending').length})
+            </h2>
+            <Link href="/admin/users" className="text-xs font-sans font-semibold text-green-deep hover:underline">
+              Open User Management →
+            </Link>
+          </div>
+          <div className="space-y-2.5">
+            {planRequests
+              .filter((r) => r.status === 'pending')
+              .map((r) => (
+                <div
+                  key={r.id}
+                  className="p-3.5 rounded-lg bg-paper border border-border flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-sans font-semibold text-ink">{r.username}</span>
+                      <span className="px-2 py-0.5 rounded bg-green-deep/10 text-green-deep text-[11px] font-sans font-semibold uppercase">
+                        {r.targetPlanId}
+                      </span>
+                      <span className="text-[11px] font-mono text-ink-muted">
+                        • {new Date(r.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-xs font-sans text-ink-muted">
+                      <span className="font-semibold text-ink">Payment: </span>
+                      <span className="uppercase">{r.paymentMethod}</span> •{' '}
+                      <span className="font-semibold text-ink">Transaction ID: </span>
+                      <span className="font-mono text-ink">{r.transactionId}</span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={!!decidingUserId}
+                      onClick={() =>
+                        setPlanConfirm({
+                          userId: r.userId,
+                          username: r.username,
+                          plan: r.targetPlanId,
+                          decision: 'approved',
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Approve Plan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!decidingUserId}
+                      onClick={() =>
+                        setPlanConfirm({
+                          userId: r.userId,
+                          username: r.username,
+                          plan: r.targetPlanId,
+                          decision: 'rejected',
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-vermillion/40 text-vermillion hover:bg-vermillion/10 text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+
+      {/* Pending Free-Trial Requests Queue */}
+      {!loading && pendingTrialUsers.length > 0 && (
+        <section className="p-5 rounded-xl border border-brass/50 bg-brass/10 space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-brass/30 pb-2.5">
+            <h2 className="font-heading text-lg font-bold text-ink">
+              Pending Free-Trial Requests ({pendingTrialUsers.length})
+            </h2>
+            <Link href="/admin/users" className="text-xs font-sans font-semibold text-green-deep hover:underline">
+              Open User Management →
+            </Link>
+          </div>
+          <div className="space-y-2.5">
+            {pendingTrialUsers.map((u) => {
+              const busy = decidingUserId === u.id;
+              return (
+                <div
+                  key={u.id}
+                  className="p-3.5 rounded-lg bg-paper border border-border flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-sans font-semibold text-ink">{u.name || u.username}</span>
+                      <span className="text-xs font-mono text-ink-muted">{u.username}</span>
+                      {u.trialRequestedAt && (
+                        <span className="text-[11px] font-mono text-ink-muted">
+                          • {new Date(u.trialRequestedAt).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-sans text-ink-muted">
+                      <span className="font-semibold text-ink">Reason: </span>
+                      {u.trialReason || 'No reason provided'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setTrialConfirm({ userId: u.id, username: u.username, decision: 'approved', allowance: 3 })}
+                      className="px-3 py-1.5 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Approve (3)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setTrialConfirm({ userId: u.id, username: u.username, decision: 'approved', allowance: 10 })}
+                      className="px-3 py-1.5 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Approve (10)
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      placeholder="Custom"
+                      value={customTrialCount[u.id] ?? ''}
+                      onChange={(e) => setCustomTrialCount((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                      className="w-20 px-2 py-1.5 rounded-lg border border-border bg-paper-light text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !customTrialCount[u.id]}
+                      onClick={() => setTrialConfirm({ userId: u.id, username: u.username, decision: 'approved', allowance: Number(customTrialCount[u.id]) })}
+                      className="px-3 py-1.5 rounded-lg border border-green-deep text-green-deep hover:bg-green-deep/10 text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Approve Custom
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setTrialConfirm({ userId: u.id, username: u.username, decision: 'rejected', allowance: 0 })}
+                      className="px-3 py-1.5 rounded-lg border border-vermillion/40 text-vermillion hover:bg-vermillion/10 text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Lightweight CSS Bar Chart + Recent Activity */}
@@ -180,9 +402,9 @@ export default function AdminDashboardPage() {
                   className="p-2.5 rounded-lg border border-border/70 bg-paper flex items-center justify-between gap-3 text-xs font-sans"
                 >
                   <div className="min-w-0">
-                    <span className="font-semibold text-ink">{log.action}</span>
-                    <p className="text-ink-muted truncate" title={log.details || log.targetId || ''}>
-                      {log.details || log.targetId || '—'}
+                    <span className="font-semibold text-ink">{formatAuditAction(log.action)}</span>
+                    <p className="text-ink-muted truncate" title={formatAuditDetails(log.details, log.targetId)}>
+                      {formatAuditDetails(log.details, log.targetId)}
                     </p>
                   </div>
                   <span className="text-[11px] font-mono text-ink-muted shrink-0">
@@ -194,6 +416,71 @@ export default function AdminDashboardPage() {
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={!!trialConfirm}
+        title={trialConfirm?.decision === 'approved' ? 'Approve Free Trial?' : 'Reject Free Trial?'}
+        description={
+          trialConfirm?.decision === 'approved'
+            ? `Are you sure you want to approve the free trial for ${trialConfirm.username} with ${trialConfirm.allowance} messages?`
+            : `Are you sure you want to reject the free trial request from ${trialConfirm?.username}?`
+        }
+        confirmLabel={trialConfirm?.decision === 'approved' ? 'Yes, Approve' : 'Yes, Reject'}
+        destructive={trialConfirm?.decision === 'rejected'}
+        loading={!!decidingUserId}
+        onConfirm={async () => {
+          if (!trialConfirm) return;
+          await handleTrialDecision(trialConfirm.userId, trialConfirm.username, trialConfirm.decision, trialConfirm.allowance);
+          setTrialConfirm(null);
+        }}
+        onCancel={() => setTrialConfirm(null)}
+      />
+
+      <ConfirmDialog
+        open={!!planConfirm}
+        title={planConfirm?.decision === 'approved' ? 'Approve Plan Upgrade?' : 'Reject Plan Upgrade?'}
+        description={
+          planConfirm?.decision === 'approved'
+            ? `Are you sure you want to approve the ${planConfirm.plan.toUpperCase()} plan for ${planConfirm.username}?`
+            : `Are you sure you want to reject the ${planConfirm?.plan.toUpperCase()} plan request from ${planConfirm?.username}?`
+        }
+        confirmLabel={planConfirm?.decision === 'approved' ? 'Yes, Approve Plan' : 'Yes, Reject'}
+        destructive={planConfirm?.decision === 'rejected'}
+        loading={!!decidingUserId}
+        onConfirm={async () => {
+          if (!planConfirm) return;
+          setDecidingUserId(planConfirm.userId);
+          try {
+            await serverApi.admin.decidePlanRequest(planConfirm.userId, planConfirm.decision, planConfirm.plan);
+            const [uRes, lRes, prRes] = await Promise.all([
+              adminApi.listUsers(),
+              serverApi.admin.getAuditLogs().catch(() => logs),
+              serverApi.admin.getPlanRequests().catch(() => planRequests),
+            ]);
+            setUsers(uRes);
+            setLogs(lRes);
+            setPlanRequests(prRes);
+            showToast({
+              type: 'success',
+              key: `dash-plan-${planConfirm.userId}`,
+              message:
+                planConfirm.decision === 'approved'
+                  ? `Approved ${planConfirm.plan} plan for ${planConfirm.username}.`
+                  : `Rejected plan request for ${planConfirm.username}.`,
+            });
+            setPlanConfirm(null);
+          } catch (err: unknown) {
+            showToast({
+              type: 'error',
+              key: `dash-plan-err-${planConfirm.userId}`,
+              message: err instanceof Error ? err.message : 'Could not process plan decision.',
+            });
+          } finally {
+            setDecidingUserId(null);
+          }
+        }}
+        onCancel={() => setPlanConfirm(null)}
+      />
     </div>
   );
 }

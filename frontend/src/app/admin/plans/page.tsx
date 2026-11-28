@@ -8,7 +8,7 @@ import {
   PlanChangeHistoryItem,
   validateManagedPlan,
 } from '@/lib/admin-api';
-import { ConfirmDialog, DemoBanner, EmptyState } from '@/components/ui/Primitives';
+import { ConfirmDialog, EmptyState } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export default function AdminPlansPage() {
@@ -21,6 +21,78 @@ export default function AdminPlansPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [newFeatureText, setNewFeatureText] = useState<Record<string, string>>({});
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createConfirmOpen, setCreateConfirmOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newPlanForm, setNewPlanForm] = useState({
+    name: '',
+    tagline: '',
+    priceMonthlyBdt: 990,
+    priceYearlyBdt: 9900,
+    messageAllowance: 100,
+    featuresText: '100 monthly messages\nProperty Law Database citations\nDocument Scanning (PDF & photo)',
+  });
+
+  const handleCreatePlan = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPlanForm.name.trim()) {
+      showToast({ type: 'error', key: 'plan-create-val', message: 'Enter a plan name.' });
+      return;
+    }
+    setCreateConfirmOpen(true);
+  };
+
+  const executeCreatePlan = async () => {
+    setCreating(true);
+    try {
+      const features = newPlanForm.featuresText
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await adminApi.createPlan({
+        name: newPlanForm.name.trim(),
+        tagline: newPlanForm.tagline.trim() || 'Custom chamber plan',
+        priceMonthlyBdt: Number(newPlanForm.priceMonthlyBdt) || 0,
+        priceYearlyBdt: Number(newPlanForm.priceYearlyBdt) || 0,
+        messageAllowance: Number(newPlanForm.messageAllowance) || 50,
+        limits: {
+          auditsPerMonth: 20,
+          dailyChatQuestions: Number(newPlanForm.messageAllowance) || 50,
+          dailyTokenBudget: Math.max(10000, (Number(newPlanForm.messageAllowance) || 50) * 1000),
+          rateLimitPerMinute: 15,
+          seats: 1,
+          docsPerBundle: 5,
+        },
+        features,
+        recommended: false,
+        active: true,
+      });
+      setPlans(res.plans);
+      setDrafts(JSON.parse(JSON.stringify(res.plans)));
+      setCreateOpen(false);
+      setNewPlanForm({
+        name: '',
+        tagline: '',
+        priceMonthlyBdt: 990,
+        priceYearlyBdt: 9900,
+        messageAllowance: 100,
+        featuresText: '100 monthly messages\nProperty Law Database citations\nDocument Scanning (PDF & photo)',
+      });
+      showToast({
+        type: 'success',
+        key: 'plan-created',
+        message: `Created "${res.plan.name}" plan. It is now live for users and admins.`,
+      });
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        key: 'plan-create-err',
+        message: err instanceof Error ? err.message : 'Could not create plan.',
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -85,8 +157,12 @@ export default function AdminPlansPage() {
       let latestPlans = plans;
       let latestHistory = history;
       for (const d of dirtyPlans) {
+        const syncedPlan = {
+          ...d,
+          messageAllowance: d.limits.dailyChatQuestions,
+        };
         const summary = buildDiffLines().join('; ') || `Updated ${d.name}`;
-        const res = await adminApi.savePlan(d, user?.email || 'admin', summary);
+        const res = await adminApi.savePlan(syncedPlan, user?.email || 'admin', summary);
         latestPlans = res.plans;
         latestHistory = res.history;
       }
@@ -112,14 +188,118 @@ export default function AdminPlansPage() {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="border-b border-border pb-4">
-        <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink">Plans & Pricing</h1>
-        <p className="text-xs sm:text-sm font-sans text-ink-muted mt-1">
-          Single source of truth for Basic, Plus, and Pro tiers across the landing page, /pricing, and user plan page.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
+        <div>
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink">Plans & Pricing</h1>
+          <p className="text-xs sm:text-sm font-sans text-ink-muted mt-1">
+            Create and manage subscription plans, monthly pricing, message allowances, and included features.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreateOpen((v) => !v)}
+          className="px-4 py-2.5 rounded-lg bg-[#181c20] text-[#f5f0e8] text-xs font-sans font-semibold hover:bg-[#252b31] cursor-pointer min-h-[44px] w-fit"
+        >
+          {createOpen ? 'Close Form' : '+ Create New Plan'}
+        </button>
       </div>
 
-      {adminApi.isMockActive && <DemoBanner />}
+      {createOpen && (
+        <form onSubmit={handleCreatePlan} className="p-5 rounded-xl border border-border bg-paper-light space-y-4">
+          <h2 className="font-heading text-lg font-bold text-ink border-b border-border pb-2">Create New Plan</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-sans font-semibold text-ink mb-1">Plan Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g., Chamber Team"
+                value={newPlanForm.name}
+                onChange={(e) => setNewPlanForm({ ...newPlanForm, name: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-sans font-semibold text-ink mb-1">Monthly Price (BDT)</label>
+              <input
+                type="number"
+                min={0}
+                value={newPlanForm.priceMonthlyBdt}
+                onChange={(e) => setNewPlanForm({ ...newPlanForm, priceMonthlyBdt: Number(e.target.value) })}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-sans font-semibold text-ink mb-1">Yearly Price (BDT)</label>
+              <input
+                type="number"
+                min={0}
+                value={newPlanForm.priceYearlyBdt}
+                onChange={(e) => setNewPlanForm({ ...newPlanForm, priceYearlyBdt: Number(e.target.value) })}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-sans font-semibold text-ink mb-1">Message Allowance</label>
+              <input
+                type="number"
+                min={0}
+                value={newPlanForm.messageAllowance}
+                onChange={(e) => setNewPlanForm({ ...newPlanForm, messageAllowance: Number(e.target.value) })}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-sm font-mono"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-sans font-semibold text-ink mb-1">Short Description</label>
+            <input
+              type="text"
+              placeholder="e.g., Ideal for multi-advocate property law chambers"
+              value={newPlanForm.tagline}
+              onChange={(e) => setNewPlanForm({ ...newPlanForm, tagline: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-sans font-semibold text-ink mb-1">Key Features (one per line)</label>
+            <textarea
+              rows={3}
+              value={newPlanForm.featuresText}
+              onChange={(e) => setNewPlanForm({ ...newPlanForm, featuresText: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="px-4 py-2 rounded-lg border border-border text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={creating}
+              className="px-5 py-2 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {creating ? 'Creating...' : 'Save New Plan'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <ConfirmDialog
+        open={createConfirmOpen}
+        title="Create New Plan?"
+        description={`Are you sure you want to create the "${newPlanForm.name.trim() || 'New'}" plan and make it immediately available?`}
+        confirmLabel="Yes, Create Plan"
+        loading={creating}
+        onConfirm={async () => {
+          await executeCreatePlan();
+          setCreateConfirmOpen(false);
+        }}
+        onCancel={() => setCreateConfirmOpen(false)}
+      />
 
       {allErrors.length > 0 && (
         <div role="alert" className="p-3 rounded-lg border border-vermillion/40 bg-vermillion/10 text-xs font-sans text-vermillion space-y-1">

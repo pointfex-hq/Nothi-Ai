@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { useLang } from '@/lib/lang';
 import { serverApi } from '@/lib/api';
+import { ConfirmDialog } from '@/components/ui/Primitives';
 
 const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
@@ -15,6 +17,8 @@ export function UserMenu() {
   const mounted = useSyncExternalStore(emptySubscribe, getClientSnapshot, getServerSnapshot);
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
 
@@ -33,19 +37,6 @@ export function UserMenu() {
 
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerButtonRef = useRef<HTMLButtonElement>(null);
-
-  const handleOpenSettings = useCallback(() => {
-    setDropdownOpen(false);
-    setEditName(user?.name || '');
-    setSaveStatus('idle');
-    setSettingsOpen(true);
-  }, [user]);
-
-  const handleOpenSession = useCallback(() => {
-    setDropdownOpen(false);
-    setCacheCleared(false);
-    setSessionOpen(true);
-  }, []);
 
   // Load real quota data when Session modal opens
   useEffect(() => {
@@ -107,12 +98,15 @@ export function UserMenu() {
 
   // Handle Logout cleanly
   const handleLogout = useCallback(async () => {
+    setLoggingOut(true);
     setDropdownOpen(false);
     try {
       await signOut();
     } catch {
       // fallback
     } finally {
+      setLoggingOut(false);
+      setLogoutConfirmOpen(false);
       if (typeof window !== 'undefined') {
         window.location.replace('/');
       }
@@ -164,6 +158,16 @@ export function UserMenu() {
 
   return (
     <div ref={menuRef} className="relative inline-block text-left">
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Sign Out?"
+        description="Are you sure you want to sign out of your Nothi AI account?"
+        confirmLabel="Yes, Sign Out"
+        destructive
+        loading={loggingOut}
+        onConfirm={() => void handleLogout()}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
       {/* User Avatar Button */}
       <button
         ref={triggerButtonRef}
@@ -206,34 +210,32 @@ export function UserMenu() {
 
           {/* Working Items */}
           <div className="py-1">
-            {/* 1. Settings */}
-            <button
-              type="button"
+            <Link
+              href="/dashboard"
               role="menuitem"
-              onClick={handleOpenSettings}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-sans text-ink hover:bg-paper-dark hover:text-green-deep transition-colors text-left cursor-pointer"
+              onClick={() => setDropdownOpen(false)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-sans text-ink hover:bg-paper-dark hover:text-green-deep transition-colors text-left"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-brass">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span>{lang === 'bn' ? 'সেটিংস' : 'Settings'}</span>
-            </button>
-
-            {/* 2. Session */}
-            <button
-              type="button"
+              <span>{lang === 'bn' ? 'ড্যাশবোর্ড' : 'Dashboard'}</span>
+            </Link>
+            <Link
+              href="/dashboard/settings"
               role="menuitem"
-              onClick={handleOpenSession}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-sans text-ink hover:bg-paper-dark hover:text-green-deep transition-colors text-left cursor-pointer"
+              onClick={() => setDropdownOpen(false)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-sans text-ink hover:bg-paper-dark hover:text-green-deep transition-colors text-left"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-green-deep">
-                <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-                <line x1="8" y1="21" x2="16" y2="21" />
-                <line x1="12" y1="17" x2="12" y2="21" />
-              </svg>
-              <span>{lang === 'bn' ? 'সেশন তথ্য' : 'Session'}</span>
-            </button>
+              <span>{lang === 'bn' ? 'সেটিংস ও নিরাপত্তা' : 'Settings & Security'}</span>
+            </Link>
+            {user.role === 'admin' && (
+              <Link
+                href="/admin"
+                role="menuitem"
+                onClick={() => setDropdownOpen(false)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-sans text-ink hover:bg-paper-dark hover:text-green-deep transition-colors text-left font-medium"
+              >
+                <span>{lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Console'}</span>
+              </Link>
+            )}
           </div>
 
           {/* 3. Logout */}
@@ -241,7 +243,10 @@ export function UserMenu() {
             <button
               type="button"
               role="menuitem"
-              onClick={handleLogout}
+              onClick={() => {
+                setDropdownOpen(false);
+                setLogoutConfirmOpen(true);
+              }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-sans text-vermillion hover:bg-rose-50 transition-colors text-left cursor-pointer font-semibold"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

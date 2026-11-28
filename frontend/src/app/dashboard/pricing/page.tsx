@@ -1,54 +1,57 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { serverApi } from '@/lib/api';
 import { adminApi, ManagedPlan, ManagedPlanId, useManagedPlans } from '@/lib/admin-api';
-import { getUserPlan } from '@/lib/workspacePrefs';
-import { ConfirmDialog, DemoBanner, StatCard } from '@/components/ui/Primitives';
+import { ConfirmDialog, StatCard } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export default function UserPricingPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const plans = useManagedPlans();
-  const [billing, setBilling] = useState<'monthly' | 'yearly'>('monthly');
-  const [quota, setQuota] = useState<{
-    questionsUsed: number;
-    questionsLimit: number;
-    tokensUsed: number;
-    tokensLimit: number;
-    questionsPerMinute: number;
-  } | null>(null);
   const [confirmPlan, setConfirmPlan] = useState<ManagedPlan | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'bkash' | 'rocket' | 'bank'>('bkash');
+  const [transactionId, setTransactionId] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    serverApi.chats
-      .getQuota()
-      .then((q) => setQuota(q))
-      .catch(() => {});
-  }, []);
-
   const currentPlanId: ManagedPlanId =
-    user?.plan === 'pro' ? 'pro' : getUserPlan(user?.id, 'basic') === 'pro' ? 'pro' : 'basic';
+    user?.plan === 'pro' ? 'pro' : user?.plan === 'plus' ? 'plus' : 'basic';
   const currentPlan = plans.find((p) => p.id === currentPlanId) || plans[0];
+  const displayPlanName =
+    user?.plan === 'free'
+      ? user.trialStatus === 'approved'
+        ? 'Trial'
+        : 'Free'
+      : currentPlan?.name || 'Basic';
 
   const handleConfirmPlanChange = async () => {
     if (!confirmPlan || !user) return;
+    const txId = transactionId.trim();
+    if (txId.length < 6) {
+      showToast({
+        type: 'error',
+        key: 'plan-tx-err',
+        message: 'Enter a valid Transaction ID (at least 6 characters).',
+      });
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await adminApi.requestUserPlanChange({
         userId: user.id,
         userEmail: user.email,
         targetPlanId: confirmPlan.id,
-        billingCycle: billing,
+        billingCycle: 'monthly',
+        paymentMethod,
+        transactionId: txId,
       });
       showToast({
         type: 'success',
         key: `plan-req-${confirmPlan.id}`,
         message: res.message || 'Your request has been sent to the admin',
       });
+      setTransactionId('');
       setConfirmPlan(null);
     } catch (err: unknown) {
       showToast({
@@ -74,61 +77,46 @@ export default function UserPricingPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-        <div>
-          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-green-deep">Plans & Usage</h1>
-          <p className="text-xs sm:text-sm font-sans text-ink-muted mt-1">
-            Review your current plan, daily usage limits, and request plan changes.
-          </p>
-        </div>
-
-        <div className="inline-flex rounded-lg border border-border bg-paper-light p-1 text-xs font-sans">
-          <button
-            type="button"
-            onClick={() => setBilling('monthly')}
-            className={`px-3 py-1.5 rounded-md cursor-pointer ${
-              billing === 'monthly' ? 'bg-green-deep text-paper font-semibold' : 'text-ink-muted'
-            }`}
-          >
-            Monthly
-          </button>
-          <button
-            type="button"
-            onClick={() => setBilling('yearly')}
-            className={`px-3 py-1.5 rounded-md cursor-pointer ${
-              billing === 'yearly' ? 'bg-green-deep text-paper font-semibold' : 'text-ink-muted'
-            }`}
-          >
-            Yearly
-          </button>
-        </div>
+      <div className="border-b border-border pb-4">
+        <h1 className="font-heading text-2xl sm:text-3xl font-bold text-green-deep">Plans &amp; Pricing</h1>
+        <p className="text-xs sm:text-sm font-sans text-ink-muted mt-1">
+          Review your current plan, remaining message allowance, and monthly plans.
+        </p>
       </div>
 
-      {adminApi.isMockActive && <DemoBanner message="Plan change requests use the local mock adapter until /api/user/plan-request is deployed." />}
-
-      {/* Current Usage vs Limits */}
+      {/* Current Plan & Message Allowance */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="Current Plan" value={currentPlan?.name || 'Basic'} hint="Active workspace tier" />
         <StatCard
-          label="Daily Questions"
-          value={quota ? `${quota.questionsUsed} / ${quota.questionsLimit}` : '—'}
-          hint={quota ? `Rate limit: ${quota.questionsPerMinute}/min` : undefined}
+          label="Current Plan"
+          value={displayPlanName}
+          hint="Active workspace tier"
         />
         <StatCard
-          label="Daily Tokens"
-          value={quota ? quota.tokensUsed.toLocaleString() : '—'}
-          hint={quota ? `Limit: ${quota.tokensLimit.toLocaleString()}` : undefined}
+          label="Message Allowance"
+          value={user?.plan === 'pro' ? 'Unlimited' : `${user?.remainingMessages ?? 0} / ${user?.messageAllowance ?? 0}`}
+          hint={user?.plan === 'pro' ? 'No message cap' : 'Remaining messages'}
+        />
+        <StatCard
+          label="Access Status"
+          value={
+            user?.plan === 'pro' || user?.trialStatus === 'approved'
+              ? 'Active'
+              : user?.trialStatus === 'pending'
+              ? 'Trial Pending'
+              : 'View-Only (Free)'
+          }
+          hint="Free trial includes up to 5 messages"
         />
       </div>
 
-      {/* Plans Grid */}
+      {/* Monthly Plans Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {plans
           .filter((p) => p.active)
           .map((plan) => {
             const isCurrent = plan.id === currentPlanId;
-            const price = billing === 'yearly' ? plan.priceYearlyBdt : plan.priceMonthlyBdt;
-            const currentPrice = billing === 'yearly' ? currentPlan.priceYearlyBdt : currentPlan.priceMonthlyBdt;
+            const price = plan.priceMonthlyBdt;
+            const currentPrice = currentPlan.priceMonthlyBdt;
             const isUpgrade = price > currentPrice;
 
             return (
@@ -153,7 +141,7 @@ export default function UserPricingPage() {
 
                   <div className="pt-2 border-t border-border">
                     <span className="font-heading text-2xl font-bold text-ink">৳{price.toLocaleString()}</span>
-                    <span className="text-xs font-sans text-ink-muted"> / {billing === 'yearly' ? 'year' : 'month'}</span>
+                    <span className="text-xs font-sans text-ink-muted"> / month</span>
                   </div>
 
                   <ul className="space-y-1.5 text-xs font-sans text-ink-muted pt-1">
@@ -191,20 +179,42 @@ export default function UserPricingPage() {
         title={confirmPlan ? `Confirm change to ${confirmPlan.name}` : 'Confirm plan change'}
         description={
           confirmPlan && (
-            <div className="space-y-2">
+            <div className="space-y-3">
               <p>
                 Request changing from <strong className="text-ink">{currentPlan.name}</strong> to{' '}
-                <strong className="text-ink">{confirmPlan.name}</strong> ({billing}).
+                <strong className="text-ink">{confirmPlan.name}</strong> (monthly).
               </p>
               <p className="font-mono text-xs text-ink">
-                Price difference:{' '}
-                {(() => {
-                  const targetPrice = billing === 'yearly' ? confirmPlan.priceYearlyBdt : confirmPlan.priceMonthlyBdt;
-                  const currPrice = billing === 'yearly' ? currentPlan.priceYearlyBdt : currentPlan.priceMonthlyBdt;
-                  const diff = targetPrice - currPrice;
-                  return `${diff >= 0 ? '+' : ''}${diff.toLocaleString()} BDT/${billing === 'yearly' ? 'year' : 'month'}`;
-                })()}
+                Monthly price: ৳{confirmPlan.priceMonthlyBdt.toLocaleString()} / month
               </p>
+              <div className="space-y-1.5 pt-1">
+                <label htmlFor="plan-payment-method" className="block text-xs font-sans font-semibold text-ink">
+                  Payment Channel
+                </label>
+                <select
+                  id="plan-payment-method"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as 'bkash' | 'rocket' | 'bank')}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-paper-light text-xs font-sans text-ink min-h-[40px]"
+                >
+                  <option value="bkash">bKash</option>
+                  <option value="rocket">Rocket</option>
+                  <option value="bank">Bank / Mobile Transfer</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="plan-tx-id" className="block text-xs font-sans font-semibold text-ink">
+                  Transaction ID <span className="text-ink-muted font-normal">(required)</span>
+                </label>
+                <input
+                  id="plan-tx-id"
+                  type="text"
+                  value={transactionId}
+                  onChange={(e) => setTransactionId(e.target.value)}
+                  placeholder="e.g., TRX9A8B7C6D"
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-paper-light text-xs font-mono text-ink min-h-[40px]"
+                />
+              </div>
             </div>
           )
         }

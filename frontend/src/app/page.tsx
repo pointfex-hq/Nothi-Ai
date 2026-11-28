@@ -4,13 +4,12 @@ import { LiteHero } from '@/components/landing/LiteHero';
 import { HowItWorksSection } from '@/components/landing/HowItWorksSection';
 import { ExploreSection } from '@/components/landing/ExploreSection';
 import { AudienceSection } from '@/components/landing/AudienceSection';
-import { LiteCitationGate } from '@/components/landing/citation-gate/LiteCitationGate';
 import { PricingSection } from '@/components/pricing/PricingSection';
 import { FinalCtaSection } from '@/components/landing/FinalCtaSection';
 
 export default function HomePage() {
   return (
-    <div className="flex flex-col bg-paper text-ink">
+    <div className="flex flex-col bg-paper text-ink overflow-x-hidden">
       {/* ── 1. LIGHTWEIGHT HERO SECTION ───────────────────────────── */}
       <LiteHero />
 
@@ -23,13 +22,10 @@ export default function HomePage() {
       {/* ── 4. WHO IT'S FOR: 3 SRS AUDIENCES (ADVOCATES, BANKS, PROMOTERS) */}
       <AudienceSection />
 
-      {/* ── 5. LIGHTWEIGHT DETERMINISTIC CITATION GATE ────────────── */}
-      <LiteCitationGate />
-
-      {/* ── 6. THREE-TIER PRICING & 6-ITEM FAQ ACCORDION ──────────── */}
+      {/* ── 5. LIVE PRICING & FAQ ACCORDION ───────────────────────── */}
       <PricingSection showFaq={true} />
 
-      {/* ── 7. FINAL CALL TO ACTION ───────────────────────────────── */}
+      {/* ── 6. FINAL CALL TO ACTION ───────────────────────────────── */}
       <FinalCtaSection />
     </div>
   );

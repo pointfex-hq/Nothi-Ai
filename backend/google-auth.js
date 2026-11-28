@@ -28,7 +28,6 @@ function cookieOptions(config) {
 function beginGoogleSignIn(request, response) {
   const config = configuration();
   if (request.get('Origin') !== config.origin) throw new RequestError(403, 'Open Nothi AI directly to sign in.');
-  if (request.body?.acknowledgeScope !== true) throw new RequestError(400, 'Confirm that you understand the scope of Nothi AI.');
 
   const state = randomBytes(32).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');

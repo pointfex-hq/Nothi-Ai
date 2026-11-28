@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { useLang } from '@/lib/lang';
 import { apiRequest } from '@/lib/api';
 import { useWorkspaceTheme, WorkspaceTheme } from '@/lib/workspacePrefs';
-import { FormField } from '@/components/ui/Primitives';
+import { FormField, ConfirmDialog } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
 
 interface ActiveSessionItem {
@@ -28,6 +28,7 @@ export default function AdminSettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPasswords, setShowPasswords] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [securityAlerts, setSecurityAlerts] = useState(true);
@@ -51,12 +52,16 @@ export default function AdminSettingsPage() {
       ? 'Strong'
       : 'Moderate';
 
-  const handleSaveProfile = async (e: FormEvent) => {
+  const handleSaveProfile = (e: FormEvent) => {
     e.preventDefault();
     if (newPassword && newPassword !== confirmPassword) {
       showToast({ type: 'error', key: 'pwd-mismatch', message: 'New passwords do not match.' });
       return;
     }
+    setConfirmSaveOpen(true);
+  };
+
+  const executeSaveProfile = async () => {
     setSaving(true);
     try {
       await updateProfile({
@@ -175,9 +180,8 @@ export default function AdminSettingsPage() {
             <h2 className="font-heading text-lg font-bold text-ink border-b border-border pb-2">Preferences</h2>
             <div className="space-y-2">
               <span className="block text-xs font-sans font-semibold text-ink">Theme</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {([
-                  { id: 'paper', label: 'Warm Paper' },
                   { id: 'light', label: 'Light' },
                   { id: 'dark', label: 'Dark' },
                 ] as Array<{ id: WorkspaceTheme; label: string }>).map((t) => (
@@ -259,6 +263,19 @@ export default function AdminSettingsPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmSaveOpen}
+        title="Save Administrator Settings?"
+        description="Are you sure you want to update your administrator profile or password?"
+        confirmLabel="Yes, Save Changes"
+        loading={saving}
+        onConfirm={async () => {
+          await executeSaveProfile();
+          setConfirmSaveOpen(false);
+        }}
+        onCancel={() => setConfirmSaveOpen(false)}
+      />
     </div>
   );
 }

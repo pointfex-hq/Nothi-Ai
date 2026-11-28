@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-export type WorkspaceTheme = 'paper' | 'light' | 'dark';
+export type WorkspaceTheme = 'light' | 'dark';
 export type PlanId = 'free' | 'basic' | 'pro';
 
 export interface EditablePlan {
@@ -75,20 +75,16 @@ function subscribePrefs(cb: () => void) {
 // ── Theme ──────────────────────────────────────────────────────
 export function applyThemeToDocument(theme: WorkspaceTheme): void {
   if (typeof document === 'undefined') return;
-  if (theme === 'paper') {
-    delete document.documentElement.dataset.theme;
-  } else {
-    document.documentElement.dataset.theme = theme;
-  }
+  document.documentElement.dataset.theme = theme;
 }
 
 export function getStoredTheme(): WorkspaceTheme {
-  if (typeof window === 'undefined') return 'paper';
+  if (typeof window === 'undefined') return 'light';
   try {
     const val = localStorage.getItem(THEME_KEY);
-    return val === 'light' || val === 'dark' ? val : 'paper';
+    return val === 'dark' ? 'dark' : 'light';
   } catch {
-    return 'paper';
+    return 'light';
   }
 }
 

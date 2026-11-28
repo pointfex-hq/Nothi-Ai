@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLang } from '@/lib/lang';
+import { NotificationBell } from '@/components/ui/NotificationBell';
 
 interface AdminSidebarProps {
   userName?: string;
@@ -35,7 +36,7 @@ export function AdminSidebar({ userName, userEmail, onLogout }: AdminSidebarProp
   const sidebarContent = (
     <div className="flex flex-col h-full justify-between p-4 pb-16 bg-[#181c20] text-[#f5f0e8] border-r border-[#2b3238]">
       <div className="space-y-5 overflow-y-auto">
-        {/* Brand + Admin Tag */}
+        {/* Brand + Admin Tag + Version */}
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#2b3238]">
           <Link href="/admin" onClick={() => setMobileOpen(false)} className="flex items-center gap-2 min-w-0">
             <span className="font-heading text-lg font-bold text-[#f5f0e8] truncate">Nothi AI</span>
@@ -43,6 +44,12 @@ export function AdminSidebar({ userName, userEmail, onLogout }: AdminSidebarProp
               Admin
             </span>
           </Link>
+          <div className="flex items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-full bg-[#252b31] border border-[#323940] text-[10px] font-mono text-[#b8bec4]">
+              v1.2.0
+            </span>
+            <NotificationBell variant="dark" />
+          </div>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
@@ -93,7 +100,26 @@ export function AdminSidebar({ userName, userEmail, onLogout }: AdminSidebarProp
           <Link href="/admin/settings" onClick={() => setMobileOpen(false)} className={linkClass(pathname.startsWith('/admin/settings'))}>
             <span>{lang === 'bn' ? 'সেটিংস ও প্রোফাইল' : 'Settings & Profile'}</span>
           </Link>
+
+          <Link href="/dashboard/pricing" onClick={() => setMobileOpen(false)} className={linkClass(pathname.startsWith('/dashboard/pricing'))}>
+            <span>{lang === 'bn' ? 'পাবলিক প্রাইসিং' : 'Pricing View'}</span>
+          </Link>
         </nav>
+
+        <div className="p-3 rounded-xl bg-[#20262c] border border-[#2b3238] space-y-1.5 text-xs font-sans">
+          <div className="flex items-center justify-between">
+            <span className="text-[#8c949c]">Plan</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#c9a66b]/20 text-[#d4b483] font-semibold">Pro</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[#8c949c]">Remaining</span>
+            <span className="font-mono text-[#f5f0e8]">Unlimited</span>
+          </div>
+          <div className="flex items-center justify-between pt-1 border-t border-[#2b3238] text-[11px] text-[#8c949c]">
+            <span>Version</span>
+            <span className="font-mono">v1.2.0</span>
+          </div>
+        </div>
       </div>
 
       {/* Footer: Identity + Single Logout */}

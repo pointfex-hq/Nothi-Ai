@@ -10,6 +10,8 @@ import { useToast } from '@/components/ui/ToastProvider';
 
 interface UserSessionItem {
   id: string;
+  createdAt?: number;
+  expiresAt?: number;
   current?: boolean;
 }
 
@@ -29,8 +31,14 @@ export default function UserSettingsPage() {
 
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [sessions, setSessions] = useState<UserSessionItem[]>([]);
+  const [profileFeedback, setProfileFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [profileConfirmOpen, setProfileConfirmOpen] = useState(false);
+  const [revokeSessionTarget, setRevokeSessionTarget] = useState<UserSessionItem | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [clearingChats, setClearingChats] = useState(false);
   const [deleteReqOpen, setDeleteReqOpen] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [submittingDelete, setSubmittingDelete] = useState(false);
 
   useEffect(() => {
     apiRequest<{ sessions?: UserSessionItem[] } | UserSessionItem[]>('/api/auth/sessions')
@@ -47,12 +55,19 @@ export default function UserSettingsPage() {
       ? 'Strong'
       : 'Moderate';
 
-  const handleSave = async (e: FormEvent) => {
+  const handleSave = (e: FormEvent) => {
     e.preventDefault();
+    setProfileFeedback(null);
     if (newPassword && newPassword !== confirmPassword) {
-      showToast({ type: 'error', key: 'user-pwd-mismatch', message: 'New passwords do not match.' });
+      const msg = 'New passwords do not match.';
+      setProfileFeedback({ type: 'error', text: msg });
+      showToast({ type: 'error', key: 'user-pwd-mismatch', message: msg });
       return;
     }
+    setProfileConfirmOpen(true);
+  };
+
+  const executeProfileSave = async () => {
     setSaving(true);
     try {
       await updateProfile({
@@ -63,12 +78,16 @@ export default function UserSettingsPage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      showToast({ type: 'success', key: 'user-settings-saved', message: 'Profile settings updated.' });
+      const msg = 'Profile settings updated.';
+      setProfileFeedback({ type: 'success', text: msg });
+      showToast({ type: 'success', key: 'user-settings-saved', message: msg });
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to save settings.';
+      setProfileFeedback({ type: 'error', text: msg });
       showToast({
         type: 'error',
         key: 'user-settings-err',
-        message: err instanceof Error ? err.message : 'Failed to save settings.',
+        message: msg,
       });
     } finally {
       setSaving(false);
@@ -176,6 +195,19 @@ export default function UserSettingsPage() {
             </FormField>
           </div>
 
+          {profileFeedback && (
+            <div
+              role="status"
+              className={`px-3.5 py-2.5 rounded-lg text-xs font-sans border ${
+                profileFeedback.type === 'success'
+                  ? 'bg-green-deep/10 border-green-deep/30 text-green-deep'
+                  : 'bg-vermillion/10 border-vermillion/30 text-vermillion'
+              }`}
+            >
+              {profileFeedback.text}
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={saving}
@@ -190,9 +222,8 @@ export default function UserSettingsPage() {
             <h2 className="font-heading text-lg font-bold text-ink border-b border-border pb-2">Appearance & Notifications</h2>
             <div className="space-y-2">
               <span className="block text-xs font-sans font-semibold text-ink">Theme</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {([
-                  { id: 'paper', label: 'Warm Paper' },
                   { id: 'light', label: 'Light' },
                   { id: 'dark', label: 'Dark' },
                 ] as Array<{ id: WorkspaceTheme; label: string }>).map((t) => (
@@ -263,6 +294,34 @@ export default function UserSettingsPage() {
             <p className="text-xs font-sans text-ink-muted">
               Active sessions: {Math.max(1, sessions.length)}
             </p>
+            {sessions.length > 0 && (
+              <ul className="space-y-2">
+                {sessions.map((s) => (
+                  <li
+                    key={s.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border bg-paper text-xs font-sans"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-ink truncate block">
+                        {s.id.slice(0, 8)}… {s.current ? '(Current)' : ''}
+                      </span>
+                      {s.createdAt && (
+                        <span className="text-[11px] text-ink-muted">
+                          Started {new Date(s.createdAt).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRevokeSessionTarget(s)}
+                      className="px-2.5 py-1 rounded border border-vermillion/40 text-vermillion hover:bg-vermillion/10 font-semibold cursor-pointer shrink-0"
+                    >
+                      {s.current ? 'Logout' : 'Revoke'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -291,28 +350,115 @@ export default function UserSettingsPage() {
       </div>
 
       <ConfirmDialog
-        open={clearConfirmOpen}
-        title="Clear Local Chat History"
-        description="This clears cached chat sessions stored in your browser."
-        confirmLabel="Clear History"
+        open={profileConfirmOpen}
+        title="Save Profile Changes?"
+        description="Are you sure you want to update your display name or password?"
+        confirmLabel="Yes, Save Changes"
+        loading={saving}
+        onConfirm={async () => {
+          await executeProfileSave();
+          setProfileConfirmOpen(false);
+        }}
+        onCancel={() => setProfileConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={!!revokeSessionTarget}
+        title={revokeSessionTarget?.current ? 'Log Out Current Session?' : 'Revoke Active Session?'}
+        description="Are you sure you want to sign out this session?"
+        confirmLabel="Yes, Sign Out"
         destructive
-        onConfirm={() => {
-          clearChatCaches();
-          setClearConfirmOpen(false);
-          showToast({ type: 'success', key: 'clear-chats', message: 'Local chat history cleared.' });
+        onConfirm={async () => {
+          if (!revokeSessionTarget) return;
+          const s = revokeSessionTarget;
+          await apiRequest(`/api/auth/sessions/${s.id}`, { method: 'DELETE' }).catch(() => {});
+          setRevokeSessionTarget(null);
+          if (s.current && typeof window !== 'undefined') {
+            window.location.replace('/');
+            return;
+          }
+          setSessions((prev) => prev.filter((x) => x.id !== s.id));
+          showToast({ type: 'success', key: `rev-${s.id}`, message: 'Session revoked.' });
+        }}
+        onCancel={() => setRevokeSessionTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        title="Clear All Chat History?"
+        description="Are you sure you want to permanently delete all of your chat sessions from both your account and browser? This cannot be undone."
+        confirmLabel="Yes, Clear All Chats"
+        destructive
+        loading={clearingChats}
+        onConfirm={async () => {
+          setClearingChats(true);
+          try {
+            const chats = await serverApi.chats.list();
+            await Promise.all(chats.map((c) => serverApi.chats.delete(c.id).catch(() => {})));
+            clearChatCaches();
+            setClearConfirmOpen(false);
+            showToast({ type: 'success', key: 'clear-chats', message: 'All chat history cleared.' });
+          } catch {
+            showToast({ type: 'error', key: 'clear-chats-err', message: 'Could not clear all chats.' });
+          } finally {
+            setClearingChats(false);
+          }
         }}
         onCancel={() => setClearConfirmOpen(false)}
       />
 
       <ConfirmDialog
         open={deleteReqOpen}
-        title="Request Account Deletion"
-        description="Submit a deletion request to your workspace administrator?"
-        confirmLabel="Submit Request"
+        title="Request Account Deletion?"
+        description={
+          <div className="space-y-3">
+            <p>
+              Are you sure you want to request permanent deletion of your account? An administrator must review and approve your request.
+            </p>
+            <div className="space-y-1.5">
+              <label htmlFor="delete-account-reason" className="block text-xs font-sans font-semibold text-ink">
+                Reason for Account Deletion <span className="text-ink-muted font-normal">(min 10 characters)</span>
+              </label>
+              <textarea
+                id="delete-account-reason"
+                rows={2}
+                maxLength={500}
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                placeholder="Please explain why you want to delete your account..."
+                className="w-full px-3 py-2 rounded-lg border border-border bg-paper-light text-xs font-sans text-ink"
+              />
+            </div>
+          </div>
+        }
+        confirmLabel="Yes, Submit Request"
         destructive
-        onConfirm={() => {
-          setDeleteReqOpen(false);
-          showToast({ type: 'info', key: 'del-req', message: 'Account deletion request sent to administrator.' });
+        loading={submittingDelete}
+        onConfirm={async () => {
+          const trimmed = deleteReason.trim();
+          if (trimmed.length < 10) {
+            showToast({
+              type: 'error',
+              key: 'del-req-val',
+              message: 'Please enter a reason of at least 10 characters.',
+            });
+            return;
+          }
+          setSubmittingDelete(true);
+          try {
+            const res = await serverApi.user.requestAccountDeletion(trimmed);
+            setDeleteReason('');
+            setDeleteReqOpen(false);
+            showToast({ type: 'info', key: 'del-req', message: res.message });
+          } catch (err: unknown) {
+            showToast({
+              type: 'error',
+              key: 'del-req-err',
+              message: err instanceof Error ? err.message : 'Could not submit deletion request.',
+            });
+          } finally {
+            setSubmittingDelete(false);
+          }
         }}
         onCancel={() => setDeleteReqOpen(false)}
       />

@@ -1,4 +1,4 @@
-# Nothi AI (নথি এআই) v1.2
+# Nothi AI (নথি এআই) v1.2.0
 
 ### Deterministic Legal Document Auditing & Statutory Vetting for Bangladesh Property Transfers
 **Author:** Fahim Uddin (@udnfahim)  

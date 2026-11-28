@@ -51,15 +51,22 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let errorMessage = `API request failed with status ${response.status}`;
+    let errorCode: string | undefined;
     try {
       const errorJson = await response.json();
       if (errorJson && typeof errorJson.error === 'string') {
         errorMessage = errorJson.error;
       }
+      if (errorJson && typeof errorJson.code === 'string') {
+        errorCode = errorJson.code;
+      }
     } catch {
       // response was not JSON
     }
-    throw new Error(errorMessage);
+    const err = new Error(errorMessage) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    if (errorCode) err.code = errorCode;
+    throw err;
   }
 
   if (response.status === 204) {
@@ -79,7 +86,7 @@ export const serverApi = {
 
   /** Role-based Authentication endpoints */
   auth: {
-    async beginGoogleSignIn(acknowledgeScope: boolean): Promise<{ url: string }> {
+    async beginGoogleSignIn(acknowledgeScope = true): Promise<{ url: string }> {
       const response = await fetch('/api/auth/google/start', {
         method: 'POST',
         credentials: 'same-origin',
@@ -150,6 +157,91 @@ export const serverApi = {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
+      });
+    },
+  },
+
+  /** User trial & self-service endpoints */
+  user: {
+    async requestTrial(reason: string): Promise<{ user: ServerUser; message: string }> {
+      return apiRequest<{ user: ServerUser; message: string }>('/api/user/trial-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      });
+    },
+
+    async requestPlan(
+      targetPlanId: string,
+      billingCycle: 'monthly' | 'yearly' = 'monthly',
+      paymentMethod: 'bkash' | 'rocket' | 'bank' = 'bkash',
+      transactionId = ''
+    ): Promise<{ message: string }> {
+      return apiRequest<{ message: string }>('/api/user/plan-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPlanId, billingCycle, paymentMethod, transactionId }),
+      });
+    },
+
+    async requestAccountDeletion(reason: string): Promise<{ message: string }> {
+      return apiRequest<{ message: string }>('/api/user/delete-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      });
+    },
+  },
+
+  /** Persistent notifications */
+  notifications: {
+    async list(): Promise<{
+      notifications: Array<{
+        id: string;
+        type: string;
+        title: string;
+        message: string;
+        meta?: {
+          userId?: string;
+          username?: string;
+          targetPlanId?: string;
+          planName?: string;
+          billingCycle?: string;
+          reason?: string;
+          status?: 'pending' | 'approved' | 'rejected';
+        };
+        isRead: boolean;
+        createdAt: number;
+      }>;
+      unreadCount: number;
+    }> {
+      return apiRequest('/api/notifications');
+    },
+
+    async markRead(id?: string): Promise<{
+      notifications: Array<{
+        id: string;
+        type: string;
+        title: string;
+        message: string;
+        meta?: {
+          userId?: string;
+          username?: string;
+          targetPlanId?: string;
+          planName?: string;
+          billingCycle?: string;
+          reason?: string;
+          status?: 'pending' | 'approved' | 'rejected';
+        };
+        isRead: boolean;
+        createdAt: number;
+      }>;
+      unreadCount: number;
+    }> {
+      return apiRequest('/api/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(id ? { id } : {}),
       });
     },
   },
@@ -355,6 +447,70 @@ export const serverApi = {
 
     async getAuditLogs(): Promise<ServerAuditLog[]> {
       return apiRequest<ServerAuditLog[]>('/api/admin/audit-logs');
+    },
+
+    async getPlanRequests(): Promise<
+      Array<{
+        id: string;
+        userId: string;
+        username: string;
+        targetPlanId: string;
+        billingCycle: string;
+        paymentMethod: string;
+        transactionId: string;
+        status: string;
+        createdAt: number;
+      }>
+    > {
+      return apiRequest('/api/admin/plan-requests');
+    },
+
+    async decideTrial(
+      id: string,
+      decision: 'approved' | 'rejected',
+      messageAllowance?: number
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/trial-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, messageAllowance }),
+      });
+    },
+
+    async decidePlanRequest(
+      id: string,
+      decision: 'approved' | 'rejected',
+      plan: string
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/plan-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, plan }),
+      });
+    },
+
+    async updateUserQuota(
+      id: string,
+      messageAllowance: number,
+      resetUsed = false
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/quota`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageAllowance, resetUsed }),
+      });
+    },
+
+    async updateUserPlan(
+      id: string,
+      plan: string,
+      messageAllowance?: number
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/plan`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan, messageAllowance }),
+      });
     },
   },
 };

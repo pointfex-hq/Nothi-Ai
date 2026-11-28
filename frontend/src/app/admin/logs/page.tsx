@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { serverApi, ServerAuditLog } from '@/lib/api';
+import { formatAuditAction, formatAuditDetails } from '@/lib/audit-format';
 import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
 import { Drawer, EmptyState } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -143,17 +144,17 @@ export default function AdminLogsPage() {
                 : 'bg-paper-dark text-ink'
             }`}
           >
-            {l.action}
+            {formatAuditAction(l.action)}
           </span>
         );
       },
     },
     {
       key: 'target',
-      header: 'Target / Details',
+      header: 'Details',
       render: (l) => (
-        <span className="text-xs text-ink truncate max-w-[260px] block" title={maskSensitive(l.details)}>
-          {maskSensitive(l.details || l.targetId)}
+        <span className="text-xs text-ink truncate max-w-[280px] block" title={formatAuditDetails(l.details, l.targetId)}>
+          {formatAuditDetails(l.details, l.targetId)}
         </span>
       ),
     },

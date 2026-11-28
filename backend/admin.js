@@ -4,11 +4,15 @@ const {
   listUsers,
   updateUserStatus,
   deleteUser,
+  decideUserTrial,
+  decideUserPlanRequest,
+  updateUserQuota,
+  updateUserPlan,
   getAuditLogs,
 } = require('./auth');
 const { getUserChatCount } = require('./chats');
 const { getUserUsage, getRecordedTokenUsage } = require('./ask-quota');
-const { readAccountById } = require('./auth-store');
+const { readAccountById, listPlans, getPlan, savePlan, listPlanRequests, recordAuditLog } = require('./auth-store');
 const { getUsageLimits, saveUsageLimits } = require('./usage-limit-settings');
 const RequestError = require('./request-error');
 
@@ -70,8 +74,138 @@ router.delete('/users/:id', (request, response) => {
   response.json(deleteUser(targetUserId, currentAdmin.id));
 });
 
+router.post('/users/:id/trial-decision', express.json({ limit: '4kb' }), (request, response) => {
+  const currentAdmin = response.locals.user;
+  const targetUserId = request.params.id;
+  const { decision, messageAllowance } = request.body || {};
+  response.json(decideUserTrial(targetUserId, decision, messageAllowance, currentAdmin.id));
+});
+
+router.post('/users/:id/plan-decision', express.json({ limit: '4kb' }), (request, response) => {
+  const currentAdmin = response.locals.user;
+  const targetUserId = request.params.id;
+  const { decision, plan } = request.body || {};
+  response.json(decideUserPlanRequest(targetUserId, decision, plan, currentAdmin.id));
+});
+
+router.patch('/users/:id/quota', express.json({ limit: '4kb' }), (request, response) => {
+  const currentAdmin = response.locals.user;
+  const targetUserId = request.params.id;
+  const { messageAllowance, resetUsed } = request.body || {};
+  response.json(updateUserQuota(targetUserId, messageAllowance, resetUsed, currentAdmin.id));
+});
+
+router.patch('/users/:id/plan', express.json({ limit: '4kb' }), (request, response) => {
+  const currentAdmin = response.locals.user;
+  const targetUserId = request.params.id;
+  const { plan, messageAllowance } = request.body || {};
+  response.json(updateUserPlan(targetUserId, plan, messageAllowance, currentAdmin.id));
+});
+
+function validatePlanPayload(body, forcedId) {
+  const id = (forcedId || body?.id || body?.name || '')
+    .toString()
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  if (!id || !name) throw new RequestError(400, 'Plan name is required.');
+  const priceMonthlyBdt = Number(body?.priceMonthlyBdt ?? 0);
+  const priceYearlyBdt = Number(body?.priceYearlyBdt ?? priceMonthlyBdt * 10);
+  const messageAllowance = Number(body?.limits?.dailyChatQuestions ?? body?.messageAllowance ?? 50);
+  if (!Number.isInteger(priceMonthlyBdt) || priceMonthlyBdt < 0) {
+    throw new RequestError(400, 'Monthly price must be a whole non-negative number.');
+  }
+  if (!Number.isInteger(priceYearlyBdt) || priceYearlyBdt < 0) {
+    throw new RequestError(400, 'Yearly price must be a whole non-negative number.');
+  }
+  if (!Number.isInteger(messageAllowance) || messageAllowance < 0 || messageAllowance > 1000000) {
+    throw new RequestError(400, 'Message allowance must be a whole number between 0 and 1,000,000.');
+  }
+  const features = Array.isArray(body?.features)
+    ? body.features.map(f => String(f).trim()).filter(Boolean).slice(0, 12)
+    : [];
+  const limits = {
+    auditsPerMonth: Number(body?.limits?.auditsPerMonth ?? 10),
+    dailyChatQuestions: messageAllowance,
+    dailyTokenBudget: Number(body?.limits?.dailyTokenBudget ?? Math.max(10000, messageAllowance * 1000)),
+    rateLimitPerMinute: Number(body?.limits?.rateLimitPerMinute ?? 15),
+    seats: Number(body?.limits?.seats ?? 1),
+    docsPerBundle: Number(body?.limits?.docsPerBundle ?? 5),
+  };
+  return {
+    id,
+    name,
+    tagline: typeof body?.tagline === 'string' ? body.tagline.trim() : '',
+    priceMonthlyBdt,
+    priceYearlyBdt,
+    messageAllowance,
+    limits,
+    features,
+    recommended: Boolean(body?.recommended),
+    active: body?.active !== false,
+  };
+}
+
+router.post('/plans', express.json({ limit: '16kb' }), (request, response) => {
+  const payload = validatePlanPayload(request.body);
+  if (getPlan(payload.id)) {
+    throw new RequestError(409, `A plan with ID "${payload.id}" already exists.`);
+  }
+  const saved = savePlan(payload);
+  recordAuditLog({
+    action: 'PLAN_CREATED',
+    adminId: response.locals.user.id,
+    targetId: saved.id,
+    details: `Created plan ${saved.name} (${saved.priceMonthlyBdt} BDT/mo, ${saved.messageAllowance} messages)`,
+  });
+  response.status(201).json({ plan: saved, plans: listPlans() });
+});
+
+router.put('/plans/:id', express.json({ limit: '16kb' }), (request, response) => {
+  const payload = validatePlanPayload(request.body, request.params.id);
+  const saved = savePlan(payload);
+  recordAuditLog({
+    action: 'PLAN_UPDATED',
+    adminId: response.locals.user.id,
+    targetId: saved.id,
+    details: `Updated plan ${saved.name} (${saved.priceMonthlyBdt} BDT/mo, ${saved.messageAllowance} messages)`,
+  });
+  response.json({ plan: saved, plans: listPlans() });
+});
+
 router.get('/audit-logs', (_request, response) => {
   response.json(getAuditLogs());
+});
+
+router.get('/plan-requests', (_request, response) => {
+  response.json(listPlanRequests());
+});
+
+let governancePolicies = {
+  strictCitationGate: true,
+  allowUnverifiedLegalDrafts: false,
+  requireAdminApprovalForTrials: true,
+  requireAdminApprovalForDeletions: true,
+  updatedAt: new Date().toISOString(),
+};
+
+router.get('/files', (_request, response) => {
+  response.json({ files: [] });
+});
+
+router.get('/policies', (_request, response) => {
+  response.json(governancePolicies);
+});
+
+router.put('/policies', express.json({ limit: '4kb' }), (request, response) => {
+  governancePolicies = {
+    ...governancePolicies,
+    ...(request.body || {}),
+    updatedAt: new Date().toISOString(),
+  };
+  response.json(governancePolicies);
 });
 
 const settingsPaths = ['/usage-limits', '/settings'];

@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { apiRequest, serverApi, ServerAdminUser } from '@/lib/api';
+import { apiRequest, serverApi, ServerAdminUser, TrialStatus, UserPlanId } from '@/lib/api';
 
 /**
  * Adapter switch:
@@ -9,11 +9,11 @@ import { apiRequest, serverApi, ServerAdminUser } from '@/lib/api';
  * - Defaults to true when missing backend endpoints are not yet deployed, and flags UI with "Demo data".
  */
 export const USE_MOCK_ADMIN =
-  typeof process !== 'undefined' && process.env.NEXT_PUBLIC_USE_MOCK_ADMIN === 'false'
-    ? false
-    : true;
+  typeof process !== 'undefined' && process.env.NEXT_PUBLIC_USE_MOCK_ADMIN === 'true'
+    ? true
+    : false;
 
-export type ManagedPlanId = 'basic' | 'plus' | 'pro';
+export type ManagedPlanId = string;
 
 export interface PlanLimits {
   auditsPerMonth: number; // -1 = unlimited
@@ -68,7 +68,11 @@ export interface GovernancePolicies {
 }
 
 export interface AdminManagedUser extends ServerAdminUser {
-  plan: ManagedPlanId;
+  plan: UserPlanId;
+  trialStatus: TrialStatus;
+  messageAllowance: number;
+  messagesUsed: number;
+  remainingMessages: number;
   lastActiveAt: number;
 }
 
@@ -146,7 +150,6 @@ const HISTORY_STORAGE_KEY = 'nothi_plan_history_v2';
 const KB_STORAGE_KEY = 'nothi_kb_files_v2';
 const POLICIES_STORAGE_KEY = 'nothi_policies_v2';
 const USER_META_STORAGE_KEY = 'nothi_admin_user_meta_v2';
-const PLAN_REQUEST_STORAGE_KEY = 'nothi_user_plan_requests_v2';
 const STORE_EVENT = 'nothi_admin_api_store_changed';
 
 export const DEFAULT_MANAGED_PLANS: ManagedPlan[] = [
@@ -346,14 +349,28 @@ export const adminApi = {
 
   // ── Plans & Pricing ──────────────────────────────────────────
   async getPlans(): Promise<ManagedPlan[]> {
-    if (!USE_MOCK_ADMIN) {
-      try {
-        return await apiRequest<ManagedPlan[]>('/api/plans');
-      } catch {
-        return getManagedPlansSnapshot();
+    try {
+      const plans = await apiRequest<ManagedPlan[]>('/api/plans');
+      if (Array.isArray(plans) && plans.length > 0) {
+        writeJson(PLANS_STORAGE_KEY, plans);
+        return plans;
       }
+      return getManagedPlansSnapshot();
+    } catch {
+      return getManagedPlansSnapshot();
     }
-    return getManagedPlansSnapshot();
+  },
+
+  async createPlan(
+    plan: Omit<ManagedPlan, 'id'> & { id?: string; messageAllowance?: number }
+  ): Promise<{ plan: ManagedPlan; plans: ManagedPlan[] }> {
+    const res = await apiRequest<{ plan: ManagedPlan; plans: ManagedPlan[] }>('/api/admin/plans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    writeJson(PLANS_STORAGE_KEY, res.plans);
+    return res;
   },
 
   async savePlan(
@@ -361,16 +378,12 @@ export const adminApi = {
     actorEmail: string,
     diffSummary: string
   ): Promise<{ plans: ManagedPlan[]; history: PlanChangeHistoryItem[] }> {
-    if (!USE_MOCK_ADMIN) {
-      await apiRequest(`/api/admin/plans/${plan.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(plan),
-      });
-    }
-    const current = getManagedPlansSnapshot();
-    const updated = current.map((p) => (p.id === plan.id ? plan : p));
-    writeJson(PLANS_STORAGE_KEY, updated);
+    const res = await apiRequest<{ plan: ManagedPlan; plans: ManagedPlan[] }>(`/api/admin/plans/${plan.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    writeJson(PLANS_STORAGE_KEY, res.plans);
 
     const history = readJson<PlanChangeHistoryItem[]>(HISTORY_STORAGE_KEY, []);
     const nextHistory: PlanChangeHistoryItem[] = [
@@ -384,13 +397,10 @@ export const adminApi = {
       ...history,
     ].slice(0, 30);
     writeJson(HISTORY_STORAGE_KEY, nextHistory);
-    return { plans: updated, history: nextHistory };
+    return { plans: res.plans, history: nextHistory };
   },
 
   async getPlanHistory(): Promise<PlanChangeHistoryItem[]> {
-    if (!USE_MOCK_ADMIN) {
-      return apiRequest<PlanChangeHistoryItem[]>('/api/admin/plans/history');
-    }
     return readJson<PlanChangeHistoryItem[]>(HISTORY_STORAGE_KEY, []);
   },
 
@@ -399,39 +409,37 @@ export const adminApi = {
     userEmail: string;
     targetPlanId: ManagedPlanId;
     billingCycle: 'monthly' | 'yearly';
+    paymentMethod?: 'bkash' | 'rocket' | 'bank';
+    transactionId?: string;
   }): Promise<{ message: string }> {
-    if (!USE_MOCK_ADMIN) {
-      return apiRequest<{ message: string }>('/api/user/plan-request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    }
-    const existing = readJson<Array<typeof payload & { id: string; createdAt: number }>>(
-      PLAN_REQUEST_STORAGE_KEY,
-      []
+    return serverApi.user.requestPlan(
+      payload.targetPlanId,
+      payload.billingCycle,
+      payload.paymentMethod || 'bkash',
+      payload.transactionId || ''
     );
-    writeJson(PLAN_REQUEST_STORAGE_KEY, [
-      { ...payload, id: `req_${Date.now()}`, createdAt: Date.now() },
-      ...existing,
-    ]);
-    return { message: 'Your request has been sent to the admin' };
   },
 
   // ── Users & Safeguards ───────────────────────────────────────
   async listUsers(): Promise<AdminManagedUser[]> {
     const serverUsers = await serverApi.admin.getUsers();
-    const meta = readJson<Record<string, { plan?: ManagedPlanId; name?: string; role?: 'admin' | 'user' }>>(
-      USER_META_STORAGE_KEY,
-      {}
-    );
-    return serverUsers.map((u) => ({
-      ...u,
-      name: meta[u.id]?.name || u.name || u.username.split('@')[0],
-      role: meta[u.id]?.role || u.role,
-      plan: meta[u.id]?.plan || (u.role === 'admin' ? 'pro' : 'basic'),
-      lastActiveAt: u.createdAt || Date.now(),
-    }));
+    return serverUsers.map((u) => {
+      const plan: UserPlanId = u.role === 'admin' ? 'pro' : (u.plan || 'free');
+      const trialStatus: TrialStatus = u.role === 'admin' ? 'approved' : (u.trialStatus || 'none');
+      const messageAllowance = Number(u.messageAllowance ?? (plan === 'pro' ? 999999 : 0));
+      const messagesUsed = Number(u.messagesUsed ?? 0);
+      const remainingMessages = Number(u.remainingMessages ?? Math.max(0, messageAllowance - messagesUsed));
+      return {
+        ...u,
+        name: u.name || u.username.split('@')[0],
+        plan,
+        trialStatus,
+        messageAllowance,
+        messagesUsed,
+        remainingMessages,
+        lastActiveAt: u.createdAt || Date.now(),
+      };
+    });
   },
 
   async createUser(input: {

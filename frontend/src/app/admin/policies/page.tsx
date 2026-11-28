@@ -3,7 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { serverApi, ServerUsageLimits } from '@/lib/api';
 import { adminApi, GovernancePolicies } from '@/lib/admin-api';
-import { DemoBanner, FormField } from '@/components/ui/Primitives';
+import { FormField, ConfirmDialog } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export default function AdminPoliciesPage() {
@@ -22,14 +22,19 @@ export default function AdminPoliciesPage() {
   });
   const [savingLimits, setSavingLimits] = useState(false);
   const [savingPolicies, setSavingPolicies] = useState(false);
+  const [confirmSaveKind, setConfirmSaveKind] = useState<'limits' | 'policies' | null>(null);
 
   useEffect(() => {
     serverApi.admin.getUsageLimits().then(setLimits).catch(() => {});
     adminApi.getPolicies().then(setPolicies).catch(() => {});
   }, []);
 
-  const handleSaveLimits = async (e: FormEvent) => {
+  const handleSaveLimits = (e: FormEvent) => {
     e.preventDefault();
+    setConfirmSaveKind('limits');
+  };
+
+  const executeSaveLimits = async () => {
     setSavingLimits(true);
     try {
       const updated = await serverApi.admin.saveUsageLimits(limits);
@@ -43,11 +48,16 @@ export default function AdminPoliciesPage() {
       });
     } finally {
       setSavingLimits(false);
+      setConfirmSaveKind(null);
     }
   };
 
-  const handleSavePolicies = async (e: FormEvent) => {
+  const handleSavePolicies = (e: FormEvent) => {
     e.preventDefault();
+    setConfirmSaveKind('policies');
+  };
+
+  const executeSavePolicies = async () => {
     setSavingPolicies(true);
     try {
       const updated = await adminApi.savePolicies(policies);
@@ -55,6 +65,7 @@ export default function AdminPoliciesPage() {
       showToast({ type: 'success', key: 'policies-saved', message: 'Governance policies updated.' });
     } finally {
       setSavingPolicies(false);
+      setConfirmSaveKind(null);
     }
   };
 
@@ -81,7 +92,7 @@ export default function AdminPoliciesPage() {
               type="number"
               min={1}
               max={120}
-              value={limits.questionsPerMinute}
+              value={limits.questionsPerMinute ?? 0}
               onChange={(e) => setLimits({ ...limits, questionsPerMinute: Number(e.target.value) })}
               className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper text-sm font-mono text-ink"
             />
@@ -92,7 +103,7 @@ export default function AdminPoliciesPage() {
               type="number"
               min={1}
               max={1000}
-              value={limits.questionsPerDay}
+              value={limits.questionsPerDay ?? 0}
               onChange={(e) => setLimits({ ...limits, questionsPerDay: Number(e.target.value) })}
               className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper text-sm font-mono text-ink"
             />
@@ -138,7 +149,7 @@ export default function AdminPoliciesPage() {
       <form onSubmit={handleSavePolicies} className="p-6 rounded-xl border border-border bg-paper-light space-y-5">
         <div className="space-y-2 border-b border-border pb-3">
           <h2 className="font-heading text-lg font-bold text-ink">Corpus & Retention Policies</h2>
-          {adminApi.isMockActive && <DemoBanner message="Policy settings below use the local mock adapter until /api/admin/policies is deployed." />}
+          {adminApi.isMockActive ? null : null}
         </div>
 
         <div className="p-3.5 rounded-lg border border-border bg-paper flex items-center justify-between gap-4">
@@ -199,6 +210,23 @@ export default function AdminPoliciesPage() {
           </button>
         </div>
       </form>
+
+      <ConfirmDialog
+        open={!!confirmSaveKind}
+        title={confirmSaveKind === 'limits' ? 'Save Rate Limits?' : 'Save Governance Policies?'}
+        description={
+          confirmSaveKind === 'limits'
+            ? 'Are you sure you want to update the system rate limits for all users?'
+            : 'Are you sure you want to update workspace governance policies?'
+        }
+        confirmLabel="Yes, Save Changes"
+        loading={savingLimits || savingPolicies}
+        onConfirm={() => {
+          if (confirmSaveKind === 'limits') void executeSaveLimits();
+          else void executeSavePolicies();
+        }}
+        onCancel={() => setConfirmSaveKind(null)}
+      />
     </div>
   );
 }

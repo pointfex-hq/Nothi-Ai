@@ -6,7 +6,7 @@ const { extractPdf } = require('./pdf');
 const { extractPhoto } = require('./ocr');
 const { readDocument, uploadName, getUploadMime, logRejectedUpload } = require('./document-upload');
 const { isInScope, emptyScopeAnswer } = require('./query-scope');
-const { requireUser } = require('./auth');
+const { requireUser, requireChatAccess, consumeMessageQuota } = require('./auth');
 const chatStore = require('./chat-store');
 const RequestError = require('./request-error');
 
@@ -96,14 +96,17 @@ router.get('/:chatId', (request, response) => {
   response.json(chatResponse(ownerId, chatStore.readChat(ownerId, request.params.chatId)));
 });
 
-router.put('/:chatId', readJson, (request, response) => {
+function handleUpdateChat(request, response) {
   const { id: ownerId } = response.locals.user;
   const { chatId } = request.params;
   requireIdle(ownerId, chatId);
   requireUploadRoute(request.body, response);
   const updated = chatStore.updateFullChat(ownerId, chatId, request.body || {});
   response.json(chatResponse(ownerId, updated));
-});
+}
+
+router.put('/:chatId', readJson, handleUpdateChat);
+router.patch('/:chatId', readJson, handleUpdateChat);
 
 router.delete('/:chatId', (request, response) => {
   const { id: ownerId } = response.locals.user;
@@ -194,7 +197,7 @@ router.patch('/:chatId/document', readJson, (request, response) => {
   response.json(chatResponse(ownerId, chat));
 });
 
-router.post('/:chatId/messages', readJson, async (request, response) => {
+router.post('/:chatId/messages', readJson, requireChatAccess, async (request, response) => {
   const { id: ownerId } = response.locals.user;
   const { chatId } = request.params;
   requireIdle(ownerId, chatId);
@@ -227,6 +230,7 @@ router.post('/:chatId/messages', readJson, async (request, response) => {
     ];
     chat.updatedAt = Date.now();
     chatStore.appendMessages(ownerId, chat, messages);
+    consumeMessageQuota(response.locals.user);
     chat.messages.push(...messages);
   } finally {
     finishActivity(ownerId, chatId, activity);

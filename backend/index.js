@@ -8,7 +8,8 @@ try {
 }
 
 const express = require('express');
-const { authRouter, requireUser, initializeEnvUsers } = require('./auth');
+const { authRouter, userRouter, notificationRouter, requireUser, requireChatAccess, consumeMessageQuota, initializeEnvUsers } = require('./auth');
+const { listPlans } = require('./auth-store');
 const adminRouter = require('./admin');
 const { askRouter } = require('./ask');
 const { ocrRouter } = require('./ocr');
@@ -78,10 +79,25 @@ app.get('/api/health', (_request, response) => {
 
 // Mount live API routers
 app.use('/api/auth', authRouter);
+app.use('/api/user', requireUser, userRouter);
+app.use('/api/notifications', requireUser, notificationRouter);
+app.get('/api/plans', (_request, response) => {
+  response.json(listPlans());
+});
 app.use('/api/admin', adminRouter);
 app.use('/api/audit', requireUser, auditRouter);
 app.use('/api/chat', requireUser, chatStatutoryRouter);
-app.use('/api/ask', requireUser, askRouter);
+app.use('/api/ask', requireUser, (request, response, next) => {
+  if (request.method !== 'POST') return next();
+  return requireChatAccess(request, response, () => {
+    response.on('finish', () => {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        consumeMessageQuota(response.locals.user);
+      }
+    });
+    next();
+  });
+}, askRouter);
 app.use('/api/ocr', requireUser, ocrRouter);
 app.use('/api/extract', requireUser, pdfRouter);
 app.use('/api/chats', requireUser, chatRouter);

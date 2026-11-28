@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 export function DemoBanner({ message }: { message?: string }) {
   return (
@@ -136,21 +137,21 @@ export function ConfirmDialog({
     };
   }, [open, onCancel]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const inputMatches = !confirmInputTarget || confirmInputValue.trim() === confirmInputTarget;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
       onClick={onCancel}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-paper p-6 rounded-t-2xl sm:rounded-2xl border border-border shadow-2xl space-y-4"
+        className="w-full max-w-md bg-paper p-6 rounded-2xl border border-border shadow-2xl space-y-4"
       >
         <h3 id="confirm-dialog-title" className="font-heading text-lg font-bold text-ink">
           {title}
@@ -193,7 +194,8 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore, useEffect } from 'react';
-import { serverApi } from '@/lib/api';
+import { serverApi, ServerUser, TrialStatus, UserPlanId } from '@/lib/api';
 import { getRole, isAdmin } from '@/lib/role';
 
 export interface NothiUser {
@@ -10,8 +10,41 @@ export interface NothiUser {
   email: string;
   chamber?: string;
   barNumber?: string;
-  plan?: 'free' | 'basic' | 'pro';
+  plan: UserPlanId;
+  trialStatus: TrialStatus;
+  messageAllowance: number;
+  messagesUsed: number;
+  remainingMessages: number;
+  trialRequestedAt?: number | null;
+  trialReason?: string | null;
+  isSuperAdmin?: boolean;
   role: 'admin' | 'user';
+}
+
+function mapServerUser(serverUser: ServerUser, fallbackChamber?: string): NothiUser {
+  const normalizedRole = getRole(serverUser) || 'user';
+  const plan: UserPlanId = normalizedRole === 'admin' ? 'pro' : (serverUser.plan || 'free');
+  const trialStatus: TrialStatus = normalizedRole === 'admin' ? 'approved' : (serverUser.trialStatus || 'none');
+  const messageAllowance = Number(serverUser.messageAllowance ?? (plan === 'pro' ? 999999 : 0));
+  const messagesUsed = Number(serverUser.messagesUsed ?? 0);
+  const remainingMessages = Number(
+    serverUser.remainingMessages ?? Math.max(0, messageAllowance - messagesUsed)
+  );
+  return {
+    id: serverUser.id,
+    name: serverUser.name || serverUser.username.split('@')[0],
+    email: serverUser.username,
+    chamber: fallbackChamber || (normalizedRole === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
+    plan,
+    trialStatus,
+    messageAllowance,
+    messagesUsed,
+    remainingMessages,
+    trialRequestedAt: serverUser.trialRequestedAt ?? null,
+    trialReason: serverUser.trialReason ?? null,
+    isSuperAdmin: Boolean(serverUser.isSuperAdmin),
+    role: normalizedRole,
+  };
 }
 
 const STORAGE_KEY = 'nothi_ai_user_v1';
@@ -158,16 +191,7 @@ export function useAuth() {
         if (serverUser) {
           const cached = getStoredUser();
           const current = cached?.id === serverUser.id ? cached : null;
-          const normalizedRole = getRole(serverUser) || 'user';
-          const updated: NothiUser = {
-            id: serverUser.id,
-            name: serverUser.name || serverUser.username.split('@')[0],
-            email: serverUser.username,
-            chamber: current?.chamber || (normalizedRole === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
-            plan: normalizedRole === 'admin' ? 'pro' : 'basic',
-            role: normalizedRole,
-          };
-          setStoredUser(updated);
+          setStoredUser(mapServerUser(serverUser, current?.chamber));
         } else if (getStoredUser()) {
           clearStoredUser();
         }
@@ -181,6 +205,18 @@ export function useAuth() {
       });
   }, []);
 
+  const refreshSession = async (): Promise<NothiUser | null> => {
+    const { user: serverUser } = await serverApi.auth.getSession();
+    if (!serverUser) {
+      clearStoredUser();
+      return null;
+    }
+    const cached = getStoredUser();
+    const mapped = mapServerUser(serverUser, cached?.id === serverUser.id ? cached.chamber : undefined);
+    setStoredUser(mapped);
+    return mapped;
+  };
+
   const signIn = async (credentials: { email: string; password: string; acknowledgeScope: boolean; name?: string; chamber?: string }) => {
     const { user: serverUser } = await serverApi.auth.signIn({
       username: credentials.email,
@@ -188,19 +224,10 @@ export function useAuth() {
       acknowledgeScope: credentials.acknowledgeScope,
     });
 
-    const displayName =
-      credentials.name ||
-      credentials.email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-
-    const normalizedRole = getRole(serverUser) || 'user';
-    const authUser: NothiUser = {
-      id: serverUser.id,
-      name: displayName.length > 2 ? displayName : 'Advocate',
-      email: serverUser.username,
-      chamber: credentials.chamber || (normalizedRole === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
-      plan: normalizedRole === 'admin' ? 'pro' : 'basic',
-      role: normalizedRole,
-    };
+    const authUser = mapServerUser(serverUser, credentials.chamber);
+    if (credentials.name && credentials.name.trim().length > 2) {
+      authUser.name = credentials.name.trim();
+    }
 
     setStoredUser(authUser);
     return authUser;
@@ -214,18 +241,10 @@ export function useAuth() {
       acknowledgeScope: credentials.acknowledgeScope,
     });
 
-    const displayName =
-      credentials.name ||
-      credentials.email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-
-    const authUser: NothiUser = {
-      id: serverUser.id,
-      name: displayName,
-      email: serverUser.username,
-      chamber: credentials.chamber || 'Chamber Counsel',
-      plan: 'basic',
-      role: serverUser.role,
-    };
+    const authUser = mapServerUser(serverUser, credentials.chamber);
+    if (credentials.name && credentials.name.trim()) {
+      authUser.name = credentials.name.trim();
+    }
 
     setStoredUser(authUser);
     return authUser;
@@ -244,13 +263,16 @@ export function useAuth() {
   const updateProfile = async (data: { name?: string; currentPassword?: string; newPassword?: string }) => {
     const res = await serverApi.auth.updateProfile(data);
     const current = getStoredUser();
-    if (current) {
-      const updated: NothiUser = {
-        ...current,
-        name: res.user.name || (data.name ? data.name : current.name),
-      };
-      setStoredUser(updated);
-    }
+    const updated = mapServerUser(res.user, current?.chamber);
+    setStoredUser(updated);
+    return res;
+  };
+
+  const requestTrial = async (reason: string) => {
+    const res = await serverApi.user.requestTrial(reason);
+    const current = getStoredUser();
+    const updated = mapServerUser(res.user, current?.chamber);
+    setStoredUser(updated);
     return res;
   };
 
@@ -263,5 +285,7 @@ export function useAuth() {
     register,
     signOut,
     updateProfile,
+    refreshSession,
+    requestTrial,
   };
 }

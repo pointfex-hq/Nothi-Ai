@@ -9,6 +9,8 @@ import { useAuth } from '@/lib/auth';
 import { isAdmin } from '@/lib/role';
 import { SignInModal } from '@/components/auth/SignInModal';
 import { UserMenu } from '@/components/auth/UserMenu';
+import { NotificationBell } from '@/components/ui/NotificationBell';
+import { ConfirmDialog } from '@/components/ui/Primitives';
 
 const subscribeReducedMotion = (callback: () => void) => {
   const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -34,8 +36,9 @@ export function Header() {
   const [signInModalOpen, setSignInModalOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
-  const [activeSection, setActiveSection] = useState<'home' | 'explore' | 'who-its-for' | 'citations' | 'pricing'>('home');
+  const [activeSection, setActiveSection] = useState<'home' | 'explore' | 'who-its-for' | 'pricing'>('home');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
@@ -73,9 +76,8 @@ export function Header() {
 
       // 3. Scroll-spy for landing page
       if (isHome) {
-        const sections: Array<'pricing' | 'citations' | 'who-its-for' | 'explore'> = [
+        const sections: Array<'pricing' | 'who-its-for' | 'explore'> = [
           'pricing',
-          'citations',
           'who-its-for',
           'explore',
         ];
@@ -141,11 +143,10 @@ export function Header() {
     }
   }, [mobileMenuOpen]);
 
-  // Nav link definitions (Explore Plans goes to plans, removed AI Assistant)
+  // Nav link definitions
   const navLinks = [
     { id: 'pricing', labelEn: 'Explore Plans', labelBn: 'প্ল্যান অনুসন্ধান', href: isHome ? '#pricing' : '/pricing' },
     { id: 'who-its-for', labelEn: 'Who it’s for', labelBn: 'কার জন্য', href: isHome ? '#who-its-for' : '/#who-its-for' },
-    { id: 'citations', labelEn: 'Citations', labelBn: 'আইনি ধারা', href: isHome ? '#citations' : '/#citations' },
   ];
 
   // Suppress global Header inside dedicated /chat, /admin/*, and /dashboard/* layouts
@@ -267,6 +268,7 @@ export function Header() {
                       <span>{lang === 'bn' ? 'সহকারী' : 'Assistant'}</span>
                       <span className="text-brass">→</span>
                     </Link>
+                    <NotificationBell variant="light" />
                     <UserMenu />
                   </div>
                 ) : (
@@ -380,10 +382,8 @@ export function Header() {
                   <button
                     type="button"
                     onClick={() => {
-                      signOut().then(() => {
-                        if (typeof window !== 'undefined') window.location.replace('/');
-                      });
                       setMobileMenuOpen(false);
+                      setLogoutConfirmOpen(true);
                     }}
                     className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full border border-vermillion/40 text-vermillion font-sans text-xs font-semibold hover:bg-vermillion/10 transition-colors cursor-pointer"
                   >
@@ -419,6 +419,21 @@ export function Header() {
       <SignInModal
         isOpen={signInModalOpen}
         onClose={() => setSignInModalOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Sign Out?"
+        description="Are you sure you want to sign out of your Nothi AI account?"
+        confirmLabel="Yes, Sign Out"
+        destructive
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          signOut().then(() => {
+            if (typeof window !== 'undefined') window.location.replace('/');
+          });
+        }}
+        onCancel={() => setLogoutConfirmOpen(false)}
       />
     </>
   );

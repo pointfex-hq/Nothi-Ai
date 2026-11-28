@@ -3,7 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { adminApi, KbFileRecord, validateKbUploadFile } from '@/lib/admin-api';
 import { FileUploader } from '@/components/ui/FileUploader';
-import { ConfirmDialog, DemoBanner, Drawer, EmptyState, FormField } from '@/components/ui/Primitives';
+import { ConfirmDialog, Drawer, EmptyState, FormField } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
 
 export default function AdminKnowledgeBasePage() {
@@ -154,7 +154,7 @@ export default function AdminKnowledgeBasePage() {
         </p>
       </div>
 
-      {adminApi.isMockActive && <DemoBanner />}
+      {adminApi.isMockActive ? null : null}
 
       <FileUploader onFilesSelected={handleUpload} />
 

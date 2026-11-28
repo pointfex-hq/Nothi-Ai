@@ -2,15 +2,17 @@
 
 import { useEffect, useState, useCallback, FormEvent } from 'react';
 import { useAuth } from '@/lib/auth';
-import { serverApi } from '@/lib/api';
+import { serverApi, UserPlanId } from '@/lib/api';
 import {
   adminApi,
   AdminManagedUser,
+  ManagedPlan,
   ManagedPlanId,
   canRemoveOrDemoteAdmin,
+  useManagedPlans,
 } from '@/lib/admin-api';
 import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
-import { ConfirmDialog, DemoBanner, Drawer, EmptyState, FormField } from '@/components/ui/Primitives';
+import { ConfirmDialog, Drawer, EmptyState, FormField } from '@/components/ui/Primitives';
 import { useToast } from '@/components/ui/ToastProvider';
 
 const PAGE_SIZE = 8;
@@ -20,6 +22,19 @@ export default function AdminUsersPage() {
   const { showToast } = useToast();
 
   const [users, setUsers] = useState<AdminManagedUser[]>([]);
+  const [planRequests, setPlanRequests] = useState<Array<{
+    id: string;
+    userId: string;
+    username: string;
+    targetPlanId: string;
+    billingCycle: string;
+    paymentMethod: string;
+    transactionId: string;
+    status: string;
+    createdAt: number;
+  }>>([]);
+  const plans = useManagedPlans();
+  const [livePlans, setLivePlans] = useState<ManagedPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | AdminManagedUser['status']>('all');
@@ -42,9 +57,20 @@ export default function AdminUsersPage() {
   const [editForm, setEditForm] = useState({
     name: '',
     role: 'user' as 'user' | 'admin',
-    plan: 'basic' as ManagedPlanId,
+    plan: 'free' as UserPlanId,
     status: 'active' as AdminManagedUser['status'],
+    messageAllowance: 0,
+    resetUsed: false,
   });
+  const [customQuotaByUser, setCustomQuotaByUser] = useState<Record<string, string>>({});
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [pendingActionConfirm, setPendingActionConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive?: boolean;
+    run: () => Promise<void>;
+  } | null>(null);
   const [editUsage, setEditUsage] = useState<{ questionsUsed: number; questionsLimit: number; tokensUsed: number; tokensLimit: number } | null>(null);
   const [editSessions, setEditSessions] = useState<Array<{ id: string; lastActiveAt: number; userAgent?: string }>>([]);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -57,8 +83,14 @@ export default function AdminUsersPage() {
   const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await adminApi.listUsers();
+      const [list, planList, reqList] = await Promise.all([
+        adminApi.listUsers(),
+        adminApi.getPlans(),
+        serverApi.admin.getPlanRequests().catch(() => []),
+      ]);
       setUsers(list);
+      setLivePlans(planList);
+      setPlanRequests(Array.isArray(reqList) ? reqList.filter((r) => r.status === 'pending') : []);
     } catch (err: unknown) {
       showToast({
         type: 'error',
@@ -72,10 +104,17 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     let active = true;
-    adminApi
-      .listUsers()
-      .then((list) => {
-        if (active) setUsers(list);
+    Promise.all([
+      adminApi.listUsers(),
+      adminApi.getPlans(),
+      serverApi.admin.getPlanRequests().catch(() => []),
+    ])
+      .then(([list, planList, reqList]) => {
+        if (active) {
+          setUsers(list);
+          setLivePlans(planList);
+          setPlanRequests(Array.isArray(reqList) ? reqList.filter((r) => r.status === 'pending') : []);
+        }
       })
       .catch((err: unknown) => {
         if (active) {
@@ -89,14 +128,26 @@ export default function AdminUsersPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    const onRefresh = () => {
+      void loadUsers();
+    };
+    window.addEventListener('nothi_admin_refresh', onRefresh);
     return () => {
       active = false;
+      window.removeEventListener('nothi_admin_refresh', onRefresh);
     };
-  }, [showToast]);
+  }, [showToast, loadUsers]);
 
   const openEditDrawer = (u: AdminManagedUser) => {
     setEditUser(u);
-    setEditForm({ name: u.name || '', role: u.role, plan: u.plan, status: u.status });
+    setEditForm({
+      name: u.name || '',
+      role: u.role,
+      plan: u.plan || 'free',
+      status: u.status,
+      messageAllowance: u.messageAllowance ?? 0,
+      resetUsed: false,
+    });
     setEditUsage(null);
     setEditSessions([]);
     serverApi.admin
@@ -107,6 +158,76 @@ export default function AdminUsersPage() {
       .getUserSessions(u.id)
       .then((s) => setEditSessions(s))
       .catch(() => {});
+  };
+
+  const handleTrialDecision = async (u: AdminManagedUser, decision: 'approved' | 'rejected', allowance = 3) => {
+    setBusyUserId(u.id);
+    try {
+      await serverApi.admin.decideTrial(u.id, decision, decision === 'approved' ? allowance : undefined);
+      showToast({
+        type: 'success',
+        key: `trial-${u.id}`,
+        message:
+          decision === 'approved'
+            ? `Approved trial for ${u.username} (${allowance} messages).`
+            : `Rejected trial for ${u.username}.`,
+      });
+      await loadUsers();
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        key: `trial-err-${u.id}`,
+        message: err instanceof Error ? err.message : 'Could not update trial status.',
+      });
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleQuickQuota = async (u: AdminManagedUser, allowance: number, resetUsed = false) => {
+    if (!Number.isInteger(allowance) || allowance < 0) {
+      showToast({ type: 'error', key: 'quota-val', message: 'Enter a valid non-negative integer quota.' });
+      return;
+    }
+    setBusyUserId(u.id);
+    try {
+      await serverApi.admin.updateUserQuota(u.id, allowance, resetUsed);
+      showToast({
+        type: 'success',
+        key: `quota-${u.id}`,
+        message: `Updated ${u.username} message allowance to ${allowance}.`,
+      });
+      await loadUsers();
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        key: `quota-err-${u.id}`,
+        message: err instanceof Error ? err.message : 'Could not update quota.',
+      });
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleQuickPlan = async (u: AdminManagedUser, plan: UserPlanId) => {
+    setBusyUserId(u.id);
+    try {
+      await serverApi.admin.updateUserPlan(u.id, plan);
+      showToast({
+        type: 'success',
+        key: `plan-${u.id}`,
+        message: `Assigned ${plan.toUpperCase()} plan to ${u.username}.`,
+      });
+      await loadUsers();
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        key: `plan-err-${u.id}`,
+        message: err instanceof Error ? err.message : 'Could not update plan.',
+      });
+    } finally {
+      setBusyUserId(null);
+    }
   };
 
   const handleAddUser = async (e: FormEvent) => {
@@ -133,7 +254,7 @@ export default function AdminUsersPage() {
     }
   };
 
-  const handleSaveEdit = async (e: FormEvent) => {
+  const handleSaveEdit = (e: FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
 
@@ -153,21 +274,44 @@ export default function AdminUsersPage() {
       }
     }
 
-    setSavingEdit(true);
-    try {
-      await adminApi.updateUserMeta(editUser.id, editForm, editUser.status);
-      showToast({ type: 'success', key: `edit-user-${editUser.id}`, message: `Updated ${editUser.username}.` });
-      setEditUser(null);
-      await loadUsers();
-    } catch (err: unknown) {
-      showToast({
-        type: 'error',
-        key: 'edit-user-err',
-        message: err instanceof Error ? err.message : 'Could not update user.',
-      });
-    } finally {
-      setSavingEdit(false);
-    }
+    setPendingActionConfirm({
+      title: 'Save User Changes?',
+      description: `Are you sure you want to update account settings for ${editUser.username}?`,
+      confirmLabel: 'Yes, Save Changes',
+      destructive: editForm.status !== 'active',
+      run: async () => {
+        setSavingEdit(true);
+        try {
+          if (editForm.status !== editUser.status) {
+            await serverApi.admin.updateUserStatus(editUser.id, editForm.status);
+          }
+          if (editForm.plan !== editUser.plan) {
+            await serverApi.admin.updateUserPlan(
+              editUser.id,
+              editForm.plan,
+              editForm.messageAllowance !== editUser.messageAllowance ? editForm.messageAllowance : undefined
+            );
+          }
+          if (
+            (editForm.plan === editUser.plan && editForm.messageAllowance !== editUser.messageAllowance) ||
+            editForm.resetUsed
+          ) {
+            await serverApi.admin.updateUserQuota(editUser.id, editForm.messageAllowance, editForm.resetUsed);
+          }
+          showToast({ type: 'success', key: `edit-user-${editUser.id}`, message: `Updated ${editUser.username}.` });
+          setEditUser(null);
+          await loadUsers();
+        } catch (err: unknown) {
+          showToast({
+            type: 'error',
+            key: 'edit-user-err',
+            message: err instanceof Error ? err.message : 'Could not update user.',
+          });
+        } finally {
+          setSavingEdit(false);
+        }
+      },
+    });
   };
 
   const handleDeleteUser = async () => {
@@ -236,15 +380,126 @@ export default function AdminUsersPage() {
       key: 'role',
       header: 'Role',
       render: (u) => (
-        <span className="px-2 py-0.5 rounded text-[11px] font-sans font-semibold bg-paper-dark text-ink capitalize">
-          {u.role}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded text-[11px] font-sans font-semibold bg-paper-dark text-ink capitalize">
+            {u.role}
+          </span>
+          {u.isSuperAdmin && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-brass/20 text-ink border border-brass/40">
+              Locked
+            </span>
+          )}
+        </div>
       ),
     },
     {
       key: 'plan',
-      header: 'Plan',
-      render: (u) => <span className="capitalize text-ink">{u.plan}</span>,
+      header: 'Plan & Trial',
+      render: (u) => {
+        const disabled = Boolean(u.isSuperAdmin) || u.role === 'admin' || busyUserId === u.id;
+        return (
+          <div className="space-y-1">
+            <select
+              aria-label={`Plan for ${u.username}`}
+              value={u.plan}
+              disabled={disabled}
+              onChange={(e) => {
+                const nextPlan = e.target.value as UserPlanId;
+                setPendingActionConfirm({
+                  title: 'Change User Plan?',
+                  description: `Are you sure you want to assign the ${nextPlan.toUpperCase()} plan to ${u.username}?`,
+                  confirmLabel: 'Yes, Update Plan',
+                  run: () => handleQuickPlan(u, nextPlan),
+                });
+              }}
+              className="px-2 py-1 rounded border border-border bg-paper text-xs font-semibold capitalize text-ink disabled:opacity-50"
+            >
+              <option value="free">Free</option>
+              {(livePlans.length > 0 ? livePlans : plans).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <div className="text-[11px] font-mono text-ink-muted capitalize">
+              Trial: {u.trialStatus}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'quota',
+      header: 'Messages (Used / Limit)',
+      render: (u) => {
+        const disabled = Boolean(u.isSuperAdmin) || u.role === 'admin' || busyUserId === u.id;
+        const customVal = customQuotaByUser[u.id] ?? '';
+        return (
+          <div className="space-y-1.5 min-w-[170px]">
+            <div className="font-mono text-xs text-ink">
+              {u.plan === 'pro' || u.role === 'admin' ? 'Unlimited' : `${u.messagesUsed} / ${u.messageAllowance}`}
+            </div>
+            {!u.isSuperAdmin && u.role !== 'admin' && (
+              <div className="flex items-center gap-1 flex-wrap">
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    setPendingActionConfirm({
+                      title: 'Update Message Allowance?',
+                      description: `Are you sure you want to set ${u.username}'s message allowance to 3?`,
+                      confirmLabel: 'Yes, Set 3',
+                      run: () => handleQuickQuota(u, 3),
+                    })
+                  }
+                  className="px-1.5 py-0.5 rounded border border-border bg-paper hover:bg-paper-dark text-[11px] font-mono cursor-pointer disabled:opacity-40"
+                >
+                  +3
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    setPendingActionConfirm({
+                      title: 'Update Message Allowance?',
+                      description: `Are you sure you want to set ${u.username}'s message allowance to 10?`,
+                      confirmLabel: 'Yes, Set 10',
+                      run: () => handleQuickQuota(u, 10),
+                    })
+                  }
+                  className="px-1.5 py-0.5 rounded border border-border bg-paper hover:bg-paper-dark text-[11px] font-mono cursor-pointer disabled:opacity-40"
+                >
+                  +10
+                </button>
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  placeholder="Custom"
+                  value={customVal}
+                  onChange={(e) => setCustomQuotaByUser((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                  className="w-16 px-1.5 py-0.5 rounded border border-border bg-paper text-[11px] font-mono"
+                />
+                <button
+                  type="button"
+                  disabled={disabled || !customVal}
+                  onClick={() =>
+                    setPendingActionConfirm({
+                      title: 'Update Message Allowance?',
+                      description: `Are you sure you want to set ${u.username}'s message allowance to ${Number(customVal)}?`,
+                      confirmLabel: 'Yes, Update Quota',
+                      run: () => handleQuickQuota(u, Number(customVal)),
+                    })
+                  }
+                  className="px-1.5 py-0.5 rounded bg-[#181c20] text-[#f5f0e8] text-[11px] font-sans cursor-pointer disabled:opacity-40"
+                >
+                  Set
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -262,33 +517,27 @@ export default function AdminUsersPage() {
       ),
     },
     {
-      key: 'usage',
-      header: 'Usage (Chats / Tokens)',
-      render: (u) => (
-        <span className="font-mono text-ink-muted">
-          {u.chatCount} / {(u.recordedTokensToday || 0).toLocaleString()}
-        </span>
-      ),
-    },
-    {
       key: 'actions',
       header: 'Actions',
       align: 'right',
       render: (u) => {
         const deleteGuard = canRemoveOrDemoteAdmin(users, currentUser?.id || '', u.id, 'delete');
+        const isProtected = Boolean(u.isSuperAdmin);
         return (
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
+              disabled={isProtected}
+              title={isProtected ? 'Super Admin cannot be modified' : 'Edit user'}
               onClick={() => openEditDrawer(u)}
-              className="px-3 py-1.5 rounded-lg border border-border bg-paper text-xs font-semibold text-ink hover:bg-paper-dark cursor-pointer min-h-[36px]"
+              className="px-3 py-1.5 rounded-lg border border-border bg-paper text-xs font-semibold text-ink hover:bg-paper-dark cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed min-h-[36px]"
             >
               Edit
             </button>
             <button
               type="button"
-              disabled={!deleteGuard.allowed}
-              title={deleteGuard.reason || 'Remove user'}
+              disabled={isProtected || !deleteGuard.allowed}
+              title={isProtected ? 'Super Admin cannot be deleted' : deleteGuard.reason || 'Remove user'}
               onClick={() => {
                 setDeleteTarget(u);
                 setConfirmEmailInput('');
@@ -309,7 +558,7 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink">Users</h1>
           <p className="text-xs sm:text-sm font-sans text-ink-muted mt-1">
-            Manage user accounts, roles, plans, and active status safeguards.
+            Manage user accounts, free-trial approvals, custom message quotas, and premium plans.
           </p>
         </div>
         <button
@@ -321,7 +570,206 @@ export default function AdminUsersPage() {
         </button>
       </div>
 
-      {adminApi.isMockActive && <DemoBanner message="Plan & role metadata edits use the local mock adapter until PATCH /api/admin/users/:id is deployed." />}
+      {/* Pending Plan Upgrade Requests */}
+      {planRequests.length > 0 && (
+        <section className="p-4 rounded-xl border border-green-deep/40 bg-green-deep/5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-heading text-base font-bold text-ink">
+              Pending Plan Upgrade Requests ({planRequests.length})
+            </h2>
+            <span className="text-xs font-sans text-ink-muted">
+              Verify payment Transaction ID before approving
+            </span>
+          </div>
+          <div className="space-y-2">
+            {planRequests.map((req) => (
+              <div
+                key={req.id}
+                className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-lg border border-border bg-paper-card"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-sans font-semibold text-ink">
+                    {req.username}
+                  </p>
+                  <p className="text-xs font-sans text-ink-muted mt-0.5">
+                    Requested <strong className="text-ink uppercase">{req.targetPlanId}</strong> ({req.billingCycle || 'monthly'}) via{' '}
+                    <strong className="text-ink">{req.paymentMethod || 'bKash'}</strong> · TrxID:{' '}
+                    <span className="font-mono text-ink">{req.transactionId || '—'}</span>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyUserId === req.userId}
+                    onClick={() =>
+                      setPendingActionConfirm({
+                        title: 'Approve Plan Upgrade?',
+                        description: `Are you sure you want to approve the ${req.targetPlanId.toUpperCase()} plan for ${req.username} (TrxID: ${req.transactionId || 'N/A'})?`,
+                        confirmLabel: 'Yes, Approve Plan',
+                        run: async () => {
+                          setBusyUserId(req.userId);
+                          try {
+                            await serverApi.admin.decidePlanRequest(req.userId, 'approved', req.targetPlanId);
+                            showToast({ type: 'success', message: `Approved ${req.targetPlanId.toUpperCase()} plan for ${req.username}.` });
+                            await loadUsers();
+                          } finally {
+                            setBusyUserId(null);
+                          }
+                        },
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Approve Plan
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyUserId === req.userId}
+                    onClick={() =>
+                      setPendingActionConfirm({
+                        title: 'Reject Plan Upgrade?',
+                        description: `Are you sure you want to reject the ${req.targetPlanId.toUpperCase()} plan request from ${req.username}?`,
+                        confirmLabel: 'Yes, Reject',
+                        destructive: true,
+                        run: async () => {
+                          setBusyUserId(req.userId);
+                          try {
+                            await serverApi.admin.decidePlanRequest(req.userId, 'rejected', req.targetPlanId);
+                            showToast({ type: 'info', message: `Rejected plan request from ${req.username}.` });
+                            await loadUsers();
+                          } finally {
+                            setBusyUserId(null);
+                          }
+                        },
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg border border-vermillion/40 text-vermillion hover:bg-vermillion/10 text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Pending Free-Trial Approval Queue */}
+      {users.some((u) => u.trialStatus === 'pending') && (
+        <section className="p-4 rounded-xl border border-brass/50 bg-brass/10 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-heading text-base font-bold text-ink">
+              Pending Free-Trial Requests ({users.filter((u) => u.trialStatus === 'pending').length})
+            </h2>
+          </div>
+          <div className="space-y-2">
+            {users
+              .filter((u) => u.trialStatus === 'pending')
+              .map((u) => {
+                const customVal = customQuotaByUser[u.id] ?? '';
+                const disabled = busyUserId === u.id;
+                return (
+                  <div
+                    key={u.id}
+                    className="p-3 rounded-lg bg-paper border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-sans font-semibold text-ink truncate">
+                          {u.name || u.username}
+                        </p>
+                        <p className="text-xs font-mono text-ink-muted truncate">{u.username}</p>
+                        {u.trialRequestedAt && (
+                          <span className="text-[11px] font-mono text-ink-muted">
+                            • {new Date(u.trialRequestedAt).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-sans text-ink-muted">
+                        <span className="font-semibold text-ink">Reason: </span>
+                        {u.trialReason || 'No reason provided'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() =>
+                          setPendingActionConfirm({
+                            title: 'Approve Free Trial?',
+                            description: `Are you sure you want to approve the free trial for ${u.username} with 3 messages?`,
+                            confirmLabel: 'Yes, Approve (3)',
+                            run: () => handleTrialDecision(u, 'approved', 3),
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Approve (3)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() =>
+                          setPendingActionConfirm({
+                            title: 'Approve Free Trial?',
+                            description: `Are you sure you want to approve the free trial for ${u.username} with 10 messages?`,
+                            confirmLabel: 'Yes, Approve (10)',
+                            run: () => handleTrialDecision(u, 'approved', 10),
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Approve (10)
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        placeholder="Custom"
+                        value={customVal}
+                        onChange={(e) => setCustomQuotaByUser((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                        className="w-20 px-2 py-1.5 rounded-lg border border-border bg-paper-light text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        disabled={disabled || !customVal}
+                        onClick={() =>
+                          setPendingActionConfirm({
+                            title: 'Approve Free Trial?',
+                            description: `Are you sure you want to approve the free trial for ${u.username} with ${Number(customVal)} messages?`,
+                            confirmLabel: 'Yes, Approve',
+                            run: () => handleTrialDecision(u, 'approved', Number(customVal)),
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg border border-green-deep text-green-deep hover:bg-green-deep/10 text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Approve Custom
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() =>
+                          setPendingActionConfirm({
+                            title: 'Reject Free Trial?',
+                            description: `Are you sure you want to reject the free trial request from ${u.username}?`,
+                            confirmLabel: 'Yes, Reject',
+                            destructive: true,
+                            run: () => handleTrialDecision(u, 'rejected'),
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg border border-vermillion/40 text-vermillion hover:bg-vermillion/10 text-xs font-sans font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+      )}
+
+      {adminApi.isMockActive ? null : null}
 
       {/* Search, Filter & Sort Controls */}
       <div className="flex flex-wrap items-center gap-3">
@@ -517,14 +965,50 @@ export default function AdminUsersPage() {
               <select
                 id="edit-plan"
                 value={editForm.plan}
-                onChange={(e) => setEditForm({ ...editForm, plan: e.target.value as ManagedPlanId })}
+                onChange={(e) => setEditForm({ ...editForm, plan: e.target.value as UserPlanId })}
                 className="w-full px-3 py-2.5 rounded-lg border border-border bg-paper-light text-sm"
               >
+                <option value="free">Free</option>
                 <option value="basic">Basic</option>
                 <option value="plus">Plus</option>
                 <option value="pro">Pro</option>
               </select>
             </FormField>
+            <FormField label="Message Allowance" htmlFor="edit-quota">
+              <div className="flex items-center gap-2">
+                <input
+                  id="edit-quota"
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={editForm.messageAllowance}
+                  onChange={(e) => setEditForm({ ...editForm, messageAllowance: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper-light text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setEditForm({ ...editForm, messageAllowance: 3 })}
+                  className="px-2.5 py-2 rounded-lg border border-border text-xs font-mono cursor-pointer"
+                >
+                  3
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditForm({ ...editForm, messageAllowance: 10 })}
+                  className="px-2.5 py-2 rounded-lg border border-border text-xs font-mono cursor-pointer"
+                >
+                  10
+                </button>
+              </div>
+            </FormField>
+            <label className="flex items-center gap-2 text-xs font-sans cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editForm.resetUsed}
+                onChange={(e) => setEditForm({ ...editForm, resetUsed: e.target.checked })}
+              />
+              <span>Reset messages used to 0</span>
+            </label>
             <FormField label="Account Status" htmlFor="edit-status">
               <select
                 id="edit-status"
@@ -619,6 +1103,21 @@ export default function AdminUsersPage() {
         loading={deleting}
         onConfirm={handleDeleteUser}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={!!pendingActionConfirm}
+        title={pendingActionConfirm?.title || 'Confirm Action'}
+        description={pendingActionConfirm?.description || 'Are you sure you want to proceed?'}
+        confirmLabel={pendingActionConfirm?.confirmLabel || 'Confirm'}
+        destructive={pendingActionConfirm?.destructive}
+        loading={!!busyUserId}
+        onConfirm={async () => {
+          if (!pendingActionConfirm) return;
+          await pendingActionConfirm.run();
+          setPendingActionConfirm(null);
+        }}
+        onCancel={() => setPendingActionConfirm(null)}
       />
     </div>
   );

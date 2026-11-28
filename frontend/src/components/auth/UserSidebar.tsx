@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLang } from '@/lib/lang';
-import { serverApi } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { NotificationBell } from '@/components/ui/NotificationBell';
 
 interface UserSidebarProps {
   userName?: string;
@@ -12,30 +13,24 @@ interface UserSidebarProps {
   onLogout: () => void;
 }
 
+function formatPlanLabel(plan?: string, trialStatus?: string, role?: string): string {
+  if (role === 'admin') return 'Pro';
+  if (plan === 'pro') return 'Pro';
+  if (plan === 'plus') return 'Plus';
+  if (plan === 'basic') return 'Basic';
+  if (trialStatus === 'approved') return 'Trial';
+  return 'Free';
+}
+
 export function UserSidebar({ userName, userEmail, onLogout }: UserSidebarProps) {
   const pathname = usePathname();
   const { lang } = useLang();
+  const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [quota, setQuota] = useState<{ questionsUsed: number; questionsLimit: number; resetAt: string } | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    serverApi.chats
-      .getQuota()
-      .then((q) => {
-        if (active && q) {
-          setQuota({
-            questionsUsed: q.questionsUsed ?? 0,
-            questionsLimit: q.questionsLimit ?? 10,
-            resetAt: q.resetAt || '',
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  const planLabel = formatPlanLabel(user?.plan, user?.trialStatus, user?.role);
+  const isUnlimited = user?.role === 'admin' || user?.plan === 'pro';
+  const remainingText = isUnlimited ? 'Unlimited' : `${user?.remainingMessages ?? 0}`;
 
   const linkClass = (active: boolean) =>
     `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-sans transition-colors duration-150 min-h-[44px] ${
@@ -48,9 +43,15 @@ export function UserSidebar({ userName, userEmail, onLogout }: UserSidebarProps)
     <div className="flex flex-col h-full justify-between p-4 pb-16 bg-paper-light border-r border-border text-ink">
       <div className="space-y-5 overflow-y-auto">
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-border">
-          <Link href="/" onClick={() => setMobileOpen(false)} className="font-heading text-lg font-bold text-green-deep truncate">
+          <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="font-heading text-lg font-bold text-green-deep truncate">
             Nothi AI
           </Link>
+          <div className="flex items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-full bg-paper-dark border border-border text-[10px] font-mono text-ink-muted">
+              v1.2.0
+            </span>
+            <NotificationBell variant="light" />
+          </div>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
@@ -61,8 +62,11 @@ export function UserSidebar({ userName, userEmail, onLogout }: UserSidebarProps)
           </button>
         </div>
 
-        {/* Exact items: Chat, Pricing, Settings & Profile, Logout */}
         <nav aria-label="User navigation" className="space-y-1">
+          <Link href="/dashboard" onClick={() => setMobileOpen(false)} className={linkClass(pathname === '/dashboard')}>
+            <span>{lang === 'bn' ? 'ড্যাশবোর্ড' : 'Dashboard'}</span>
+          </Link>
+
           <Link href="/chat" onClick={() => setMobileOpen(false)} className={linkClass(pathname === '/chat')}>
             <span>{lang === 'bn' ? 'চ্যাট' : 'Chat'}</span>
           </Link>
@@ -72,7 +76,7 @@ export function UserSidebar({ userName, userEmail, onLogout }: UserSidebarProps)
             onClick={() => setMobileOpen(false)}
             className={linkClass(pathname.startsWith('/dashboard/pricing'))}
           >
-            <span>{lang === 'bn' ? 'প্রাইসিং ও প্ল্যান' : 'Pricing'}</span>
+            <span>{lang === 'bn' ? 'প্রাইসিং ও প্ল্যান' : 'Pricing & Plans'}</span>
           </Link>
 
           <Link
@@ -80,26 +84,37 @@ export function UserSidebar({ userName, userEmail, onLogout }: UserSidebarProps)
             onClick={() => setMobileOpen(false)}
             className={linkClass(pathname.startsWith('/dashboard/settings'))}
           >
-            <span>{lang === 'bn' ? 'সেটিংস ও প্রোফাইল' : 'Settings & Profile'}</span>
+            <span>{lang === 'bn' ? 'সেটিংস' : 'Settings'}</span>
           </Link>
+
+          {user?.role === 'admin' && (
+            <Link
+              href="/admin"
+              onClick={() => setMobileOpen(false)}
+              className={linkClass(pathname.startsWith('/admin'))}
+            >
+              <span>{lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Panel'}</span>
+            </Link>
+          )}
         </nav>
 
-        {/* Compact Usage Summary */}
-        {quota && (
-          <div className="p-3 rounded-xl bg-paper border border-border space-y-1 text-xs font-sans">
-            <div className="font-semibold text-ink">
-              {lang === 'bn' ? 'আজকের ব্যবহার' : 'Today’s Usage'}
-            </div>
-            <div className="text-ink-muted">
-              {quota.questionsUsed} / {quota.questionsLimit} {lang === 'bn' ? 'প্রশ্ন' : 'questions'}
-            </div>
-            {quota.resetAt && (
-              <div className="text-[11px] text-ink-muted">
-                Resets {new Date(quota.resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </div>
-            )}
+        {/* Persistent Status Pill: Plan, Remaining Messages & Version */}
+        <div className="p-3 rounded-xl bg-paper border border-border space-y-2 text-xs font-sans">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ink-muted font-medium">Active Plan</span>
+            <span className="px-2 py-0.5 rounded-full bg-green-deep/10 text-green-deep font-semibold">
+              {planLabel}
+            </span>
           </div>
-        )}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ink-muted font-medium">Remaining</span>
+            <span className="font-mono font-semibold text-ink">{remainingText} msgs</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60 text-[11px] text-ink-muted">
+            <span>Version</span>
+            <span className="font-mono">v1.2.0</span>
+          </div>
+        </div>
       </div>
 
       {/* Footer: User Info + Single Logout */}

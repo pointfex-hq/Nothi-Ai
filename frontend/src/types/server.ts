@@ -2,14 +2,26 @@
  * Server API types matching backend/ endpoints
  */
 
+export type UserPlanId = 'free' | 'basic' | 'plus' | 'pro';
+export type TrialStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
 export interface ServerUser {
   id: string;
   username: string;
+  email?: string;
   name?: string;
   role: 'admin' | 'user';
+  isSuperAdmin?: boolean;
   status?: 'active' | 'suspended' | 'banned';
   createdAt?: number;
   isEnvAccount?: boolean;
+  plan?: UserPlanId;
+  trialStatus?: TrialStatus;
+  messageAllowance?: number;
+  messagesUsed?: number;
+  remainingMessages?: number;
+  trialRequestedAt?: number | null;
+  trialReason?: string | null;
 }
 
 export interface ServerChatSummary {
@@ -84,9 +96,17 @@ export interface ServerAdminUser {
   email: string;
   name?: string;
   role: 'admin' | 'user';
+  isSuperAdmin?: boolean;
   status: 'active' | 'suspended' | 'banned';
   createdAt: number;
   isEnvAccount?: boolean;
+  plan?: UserPlanId;
+  trialStatus?: TrialStatus;
+  messageAllowance?: number;
+  messagesUsed?: number;
+  remainingMessages?: number;
+  trialRequestedAt?: number | null;
+  trialReason?: string | null;
   chatCount: number;
   recordedTokensToday: number;
   recordedTokensTotal: number;
