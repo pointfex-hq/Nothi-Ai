@@ -1,296 +1,291 @@
-# Nothi AI (নথি এআই) v1.2.0
+<div align="center">
 
-### Deterministic Legal Document Auditing & Statutory Vetting for Bangladesh Property Transfers
-**Author:** Fahim Uddin (@udnfahim)  
-**Organization:** Pointfex (https://pointfex.com/)  
+# Nothi AI (নথি এআই) — `v1.2.0`
 
-Nothi AI (নথি এআই) is a deterministic legal document vetting and statutory risk auditing platform engineered specifically for Bangladeshi land and property conveyancing. Built for Legal Vetting Officers, bank credit risk teams, and property advocates, Nothi AI ingests the primary conveyance triad (**Saf Kabala Property Deed**, **Collectorate RS/BS Khatian**, and **National ID Card**), performs multimodal extraction, executes strict statutory parity checks, and enforces a zero-fabrication citation filter grounded in our statutory legal corpus.
+**Bangladeshi Property Law Research, Statutory Document Vetting & Access Governance Platform**
+
+<p>
+  <a href="https://nothi.choto.site/"><img src="https://img.shields.io/badge/Live%20Platform-nothi.choto.site-1B4332?style=for-the-badge" alt="Live Platform" /></a>
+  <a href="https://pointfex.com/"><img src="https://img.shields.io/badge/Company-Pointfex-0F766E?style=for-the-badge" alt="Pointfex" /></a>
+  <img src="https://img.shields.io/badge/Team-Boron-B45309?style=for-the-badge" alt="Team Boron" />
+  <img src="https://img.shields.io/badge/Release-v1.2.0-111827?style=for-the-badge" alt="Release v1.2.0" />
+  <img src="https://img.shields.io/badge/Stack-Next.js%2016%20%7C%20Express%20%7C%20SQLite-1E3A8A?style=for-the-badge" alt="Tech Stack" />
+</p>
+
+<br />
+
+<!-- Animated System Banner -->
+<svg width="100%" height="156" viewBox="0 0 960 156" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Nothi AI v1.2.0 by Team Boron and Pointfex">
+  <defs>
+    <linearGradient id="nothiBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06120D">
+        <animate attributeName="stop-color" values="#06120D;#0D241B;#06120D" dur="8s" repeatCount="indefinite" />
+      </stop>
+      <stop offset="52%" stop-color="#133326">
+        <animate attributeName="stop-color" values="#133326;#1C4735;#133326" dur="8s" repeatCount="indefinite" />
+      </stop>
+      <stop offset="100%" stop-color="#201A11">
+        <animate attributeName="stop-color" values="#201A11;#2B2216;#201A11" dur="8s" repeatCount="indefinite" />
+      </stop>
+    </linearGradient>
+    <linearGradient id="signalGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="50%" stop-color="#F3D26B" />
+      <stop offset="100%" stop-color="#D4AF37" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="156" rx="16" fill="url(#nothiBg)" />
+  <rect x="1.5" y="1.5" width="957" height="153" rx="14.5" fill="none" stroke="#D4AF37" stroke-opacity="0.45" stroke-width="1.2" />
+
+  <!-- Subtle animated status pulse -->
+  <circle cx="44" cy="44" r="6" fill="#34D399">
+    <animate attributeName="opacity" values="1;0.45;1" dur="2.4s" repeatCount="indefinite" />
+  </circle>
+  <circle cx="44" cy="44" r="6" fill="none" stroke="#34D399" stroke-width="1.5" opacity="0.6">
+    <animate attributeName="r" values="6;17;6" dur="2.4s" repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0.65;0;0.65" dur="2.4s" repeatCount="indefinite" />
+  </circle>
+
+  <text x="72" y="50" fill="#F9FAFB" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="24" font-weight="700" letter-spacing="0.4">
+    NOTHI AI (নথি এআই) · v1.2.0
+  </text>
+  <text x="72" y="79" fill="#D1FAE5" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13.5">
+    Statutory Property Law Research · Document Vetting · Trial &amp; Dynamic Plan Governance · Team Boron · Pointfex
+  </text>
+  <text x="72" y="106" fill="#F3D26B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+    Next.js 16 · React 19 · TypeScript · Node.js &amp; Express · SQLite · Qdrant RAG · PDF &amp; OCR · Google OAuth · Upstash Redis
+  </text>
+
+  <!-- Animated progress rail -->
+  <rect x="72" y="124" width="816" height="3.5" rx="1.75" fill="#1F2937" opacity="0.7" />
+  <rect x="72" y="124" width="220" height="3.5" rx="1.75" fill="url(#signalGrad)">
+    <animate attributeName="x" values="72;668;72" dur="7s" repeatCount="indefinite" />
+    <animate attributeName="width" values="170;240;170" dur="7s" repeatCount="indefinite" />
+  </rect>
+</svg>
+
+<br />
+
+| Live Deployment | Organization | Engineering Team | Version |
+| :---: | :---: | :---: | :---: |
+| **[nothi.choto.site](https://nothi.choto.site/)** | **[Pointfex](https://pointfex.com/)** | **Team Boron** | **`v1.2.0`** |
+
+</div>
 
 ---
 
-## Contributor Credits & Branch History
+## Table of Contents
 
-- **`main` / `Frontend` (built by Abed Hossain):** Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS, Turbopack) frontend (`frontend/`), interactive 3D registry desk simulation, `/audit` dual-pane workspace, and statutory `/chat` assistant.
-- **`Iffat` (built by Iffat):** Node.js/Express backend (`backend/`, originally `server/`) handling OCR (Tesseract + Sharp), PDF text extraction (PDF.js), Qdrant Cloud vector search, statutory limits, and the initial Vite `client/` (removed during consolidation).
-- **Integration & Consolidation (by Fahim Uddin):** Monorepo restructure (`frontend/` + `backend/`), removal of duplicate Vite client and runtime mock data, Next.js `/api` proxy + CORS/CSRF wiring, `.env`-driven Admin/User auth, test automation, and documentation.
-
----
-
-## Developed By — Team Boron
-
-- **MD. Ferdous Hasan Rahid** — Project Manager (PM)
-- **Fahim Uddin**
-- **Abed Hossain**
-- **Tahsinul Hoque Kabbo**
-- **Iffat Jahan**
+1. [Executive Overview](#executive-overview)
+2. [Organization & Team Boron](#organization--team-boron)
+3. [System Architecture](#system-architecture)
+4. [Core Subsystems & Technical Design](#core-subsystems--technical-design)
+5. [Feature & Workflow Breakdown (`v1.2.0`)](#feature--workflow-breakdown-v120)
+6. [Tech Stack](#tech-stack)
+7. [Repository Structure](#repository-structure)
+8. [Environment Configuration](#environment-configuration)
+9. [Local Setup, Build & Test Verification](#local-setup-build--test-verification)
+10. [Security, Privacy & License](#security-privacy--license)
 
 ---
 
-## 1. Key Capabilities
+## Executive Overview
 
-- **Dedicated User Dashboard (`/dashboard`)**:
-  - Centralized workspace for authenticated legal advocates and vetting officers.
-  - Live usage quotas, daily token budgets, rolling rate limits, recent examination sessions with search, and fast-launch actions.
-  - Self-service profile settings form allowing advocates to update display names and change passwords with current password verification (`PATCH /api/auth/profile`).
+**Nothi AI (`v1.2.0`)** is a fullstack legal research, statutory grounding, and document-vetting platform developed by **Team Boron** in association with **[Pointfex](https://pointfex.com/)** and deployed live at **[https://nothi.choto.site/](https://nothi.choto.site/)**.
 
-- **Dedicated Admin Control Panel (`/admin`)**:
-  - Secure management console restricted strictly to `admin` accounts.
-  - **User Lifecycle & Session Revocation**: View configured accounts, toggle active/suspended statuses (`PATCH /api/admin/users/:id/status`) with immediate token invalidation, or delete non-root accounts (`DELETE /api/admin/users/:id`).
-  - **Audit Logging Trail**: Real-time event log tracking user status toggles and quota changes (`GET /api/admin/audit-logs`).
-  - Live backend health monitoring (`GET /api/health`), dynamic usage-limit reconfiguration (`GET`/`POST`/`PUT` `/api/admin/usage-limits`), and statutory corpus status inspection.
-
-- **Dual-Pane Audit Workspace (`/audit`)**:
-  - **Multimodal Document Viewer**: Tabbed viewer for Deed, Khatian, and NID documents with zoom/page controls and synchronized entity highlighting.
-  - **Intake & Benchmark Packs**: Automated ingestion for live document bundles as well as verified benchmark packets (**Packet A** Compliant, **Packet B** Planted Defects).
-  - **Entity Comparison Matrix**: Cross-document entity comparison table with bilingual Bangla/English text and alignment markers.
-  - **Statutory Risk Flags**: Red, Amber, and Green status indicators (`▲ [CRITICAL DEFECT]`, `◆ [STATUTORY WARNING]`, `■ [STATUTORY COMPLIANCE]`) citing verified law sections.
-  - **Vetting Memorandum**: Formal legal attestation document with inline statutory citation chips, official verdict stamp, and `@media print` clean export.
-
-- **Dedicated Statutory AI Assistant (`/chat`)**:
-  - Full-page conversational interface modeled after Google Gemini web interface with session history and document attachment support.
-  - **Ask Mode Multi-Engine Selector**: Seamlessly switch between **Legal Search** (Qdrant Cloud vector search + OpenRouter lawyer-style statutory reasoning + Section 17A clause grouping), **Document Q&A** (targeted queries against attached Deed/Khatian text), and **Statutory Vetting** (codified 28-section statutory rule engine).
-  - **Live Distributed Quota Monitor**: Live Upstash Redis quota pill displaying daily questions remaining with detailed token allowance and reset countdown.
-  - **Extracted Document Text & OCR Review Modal**: Direct background file upload (`/api/chats/:id/document`) via Tesseract OCR and PDF.js with dedicated word/char-count inspection modal.
-  - **Persistent Multi-Turn Sessions Across Server Restarts**: Full multi-turn conversation and attachment history automatically persists via native SQLite (`backend/data/chats.sqlite` via `chat-store.js`) and JSON store (`PUT /api/chats/:chatId`), maintaining persistence across cold server restarts, redeployments, and sign-in sessions with deterministic user IDs (`env-admin`, `env-user`).
-  - **Strict Per-User Chat Isolation & Privacy**: Every chat session is scoped strictly to the authenticated user ID (`chat.userId === req.user.id`). Even administrators cannot view, list, or inspect another user's examination sessions or document attachments (`403 Forbidden` on unauthorized access; zero admin backdoor).
-  - **SSR Hydration-Safe Architecture**: Voice dictation and responsive sidebar components utilize `useSyncExternalStore` for 100% markup parity between SSR and client hydration.
-  - **Zero-Fabrication Citation Filter**: Every citation generated by the assistant is strictly verified against `laws_corpus.json` (28 sections across 4 Acts). Fabricated or hallucinated clauses are stripped before rendering.
-  - **Out-of-Corpus Refusal**: Out-of-scope legal queries (tax filings, non-land topics) trigger explicit refusals rather than fabricated advice.
-  - **Export & Voice**: Speech-to-text dictation, one-click clipboard copying, and raw text export for legal case dossiers.
-
-- **Interactive 3D Hero & Document Triad Simulation**:
-  - Registry-office desk 3D experience built with React Three Fiber, Three.js, and Drei.
-  - Four scroll-driven stages: Ingestion (fan out & lift) → Extraction (multimodal scanline) → Cross-audit (field alignment & mismatch detection) → Statutory verdict (physical stamp press).
-  - Built-in responsive fallback and `prefers-reduced-motion` compliance.
-
-- **Transparent Three-Tier Pricing (`/pricing`)**:
-  - Dedicated `/pricing` route and landing page pricing section with monthly and annual billing (20% discount).
-  - Three tiers: **Basic** (pay-as-you-go title verification), **Plus** (high-volume title vetting with audit certificates), and **Pro** (unlimited multi-office banking API).
+Built for Bangladeshi property law research, legal chambers, title and deed review, and compliance teams, Nothi AI combines a **Next.js 16 / React 19** frontend with a **Node.js / Express / SQLite** backend, statutory vector retrieval (**Qdrant** with local statutory corpus fallback), optional **OpenRouter** LLM reasoning, **PDF & OCR** document processing, **Google OAuth 2.0**, optional **Upstash Redis** rate limiting, dynamic subscription plans, free-trial approval queues, Transaction ID upgrade requests, and real-time notifications.
 
 ---
 
-## 2. Monorepo Architecture & Directory Structure
+## Organization & Team Boron
 
-The repository is organized into a clean, decoupled two-stack monorepo:
+| Role | Name / Entity |
+| :--- | :--- |
+| **Company** | **[Pointfex](https://pointfex.com/)** — All rights reserved by Pointfex |
+| **Engineering Team** | **Team Boron** |
+| **Project Manager** | **MD. Ferdous Hasan Rahid** |
+| **Team Members** | **Fahim Uddin**, **Abed Hossain**, **Iffat Jahan**, **Tahsinul Hoque Kabbo** |
 
+---
+
+## System Architecture
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                     Frontend — Next.js 16 + React 19 + TS                    │
+│  Landing (/) · Chat (/chat) · Dashboard (/dashboard/*) · Audit (/audit/*)    │
+│  Admin Console (/admin/*) · Unified Navbar · Light/Dark Themes · Modals      │
+└──────────────────────────────────────┬───────────────────────────────────────┘
+                                       │ HTTPS / REST + Signed Session Cookies
+                                       ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                     Backend — Node.js + Express REST API                     │
+│  Auth & Google OAuth 2.0 · RBAC & CSRF/CORS · Trial & Plan Workflows         │
+│  Chat Isolation (403) · Notification Engine · Rate Limits & Token Quotas     │
+└───────────────┬──────────────────────┬───────────────────────┬───────────────┘
+                │                      │                       │
+                ▼                      ▼                       ▼
+┌──────────────────────────┐ ┌─────────────────────┐ ┌─────────────────────────┐
+│     SQLite Database      │ │  RAG & AI Pipeline  │ │  Document Processing    │
+│  Accounts · Roles        │ │  Qdrant Vector DB   │ │  PDF Text Extraction    │
+│  Trials & Reasons        │ │  Local Law Corpus   │ │  OCR for Scanned Files  │
+│  Plans · TxID Upgrades   │ │  OpenRouter LLM     │ │  Clause & Quote Review  │
+│  Chats · Notifications   │ │  Deterministic Gate │ │                         │
+└──────────────────────────┘ └─────────────────────┘ └─────────────────────────┘
+                                       │
+                                       ▼ (Optional)
+                       ┌───────────────────────────────┐
+                       │         Upstash Redis         │
+                       │  Sliding-Window Rate Limits   │
+                       │  Daily Token Budget Tracking  │
+                       └───────────────────────────────┘
 ```
+
+---
+
+## Core Subsystems & Technical Design
+
+### 1. Frontend Architecture (`Next.js 16` App Router + `React 19` + `TypeScript`)
+* **Structured Routes:**
+  * `/` — Production landing page presenting Nothi AI workflows, target audiences, plans, and legal scope.
+  * `/chat` — Interactive legal research and document-vetting workspace with a session-focused drawer (**New Chat** and **Your Sessions** only).
+  * `/dashboard`, `/dashboard/pricing`, `/dashboard/settings` — Active plan and remaining message overview, bKash/Rocket/transfer Transaction ID plan upgrade requests, profile name and password updates (with read-only email), and Light/Dark theme controls.
+  * `/audit/*` — Dedicated document audit workspace for clause-level and statutory review.
+  * `/admin`, `/admin/users`, `/admin/plans`, `/admin/knowledge-base`, `/admin/policies`, `/admin/logs`, `/admin/settings` — Administrative console for trial approvals, Transaction ID upgrade verification, dynamic plan management, user quota/role/status controls, knowledge base and policy governance, and audit logs.
+* **UI/UX Consistency:**
+  * Single cohesive top navigation bar across user and admin views.
+  * High-contrast **Light** and **Dark** theme tokens across chat bubbles, lists, excerpt boxes, cards, and inputs.
+  * Live **Notification Bell** for users and admins, paired with viewport-centered **ConfirmDialog** confirmation prompts on sensitive and state-changing actions.
+
+### 2. Backend Architecture (`Node.js` + `Express`)
+* **Authentication & Access Control:** Email/password authentication and **Google OAuth 2.0**, signed session cookies, server-side Role-Based Access Control (RBAC), CORS/CSRF protection, and immutable Super Admin account protections.
+* **Privacy & Quota Enforcement:** Per-user chat ownership enforcement (`403` on unauthorized or cross-user access), per-minute and daily request limits, daily token budgets (with optional **Upstash Redis** backing), and audit logging.
+* **Commercial & Governance Workflows:** Free-trial requests with required user reasons, admin approvals (`3`, `10`, or custom message allowances), dynamic plan creation/updates, and plan upgrade requests with payment method (**bKash**, **Rocket**, or transfer) and **Transaction ID**.
+
+### 3. RAG, Statutory Retrieval, PDF & OCR Pipeline
+* **Statutory Grounding:** Combines curated Bangladeshi property law corpus data with **Qdrant** vector search and optional **OpenRouter** LLM reasoning, falling back cleanly to deterministic statutory retrieval when external vector or LLM services are not configured.
+* **PDF & OCR Ingestion:** Extracts text from uploaded or attached PDFs and runs OCR on scanned or image-based legal documents so users can inspect clauses, direct quotes, missing provisions, and strengthening recommendations.
+
+### 4. Database Layer (`SQLite`)
+* Persists user accounts, roles, account statuses, trial states and reasons (`trial_reason`), message allowances and usage counts, dynamic plans, Transaction ID upgrade requests, notifications, chat sessions/messages, and audit records.
+
+---
+
+## Feature & Workflow Breakdown (`v1.2.0`)
+
+* **Sign-In & Registration:**
+  * Client and server validation on blur and submit, live password strength indicator (`Weak`, `Fair`, `Good`, `Strong`) with requirement checks, show/hide password toggles, and friendly duplicate-email handling.
+  * One-click **Continue with Google** positioned at the top of the auth modal without requiring the manual scope confirmation checkbox.
+* **First-Time Trial Gating & Profile Controls:**
+  * New users begin in view-only chat mode until they submit a **Free Trial Request** with a reason and an admin approves it with a message allowance (`3`, `10`, or custom).
+  * Users can review their own chat sessions, inspect their current plan and remaining allowance, update their **display name** and **password** (with confirmation), and cannot edit their **email address** (read-only).
+* **Dynamic Plans & Transaction ID Upgrades:**
+  * Admins can create and update plans dynamically and assign plans or message allowances live.
+  * Users can select a plan and submit an upgrade request by choosing a payment channel (**bKash**, **Rocket**, or transfer) and entering a **Transaction ID** for admin verification and activation.
+* **Notifications & Confirmation Guardrails:**
+  * Persistent notification bells alert users and admins to trial requests, upgrade requests, trial decisions, plan updates, and quota changes.
+  * Centered confirmation dialogs protect sensitive and state-changing actions (sign-out, trial/plan/upgrade requests, profile/password updates, chat deletion, and admin permission/plan/policy/quota actions).
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, ESLint |
+| **Backend** | Node.js, Express, Session Auth, Google OAuth 2.0 |
+| **Database** | SQLite (accounts, plans, trial/upgrade requests, notifications, chats & audit logs) |
+| **AI, RAG & Documents** | Qdrant Vector Search, OpenRouter LLM Reasoning, Deterministic Statutory Fallback, PDF & OCR Pipeline |
+| **Rate Limiting & Tooling** | Upstash Redis (optional distributed rate/token limits), Monorepo Dev Runner (`scripts/dev.js`) |
+
+---
+
+## Repository Structure
+
+```text
 Nothi-Ai/
-├── frontend/                         # Next.js 16 App Router (React 19, TypeScript, Tailwind)
-│   ├── src/
-│   │   ├── app/                      # Routes: /, /audit, /chat, /pricing, /dashboard, /admin
-│   │   ├── components/               # React 19 UI components (audit, chat, landing, auth)
-│   │   ├── config/                   # Pricing plans & feature configuration
-│   │   ├── context/                  # ChatContext state provider
-│   │   ├── data/                     # laws_corpus.json (28 statutory sections)
-│   │   ├── lib/                      # api.ts, chat.ts, auth.ts, citations.ts, markdown.ts
-│   │   │   └── __tests__/            # Vitest unit test suite (citations, chat, markdown)
-│   │   └── types/                    # Domain models and backend API contracts
-│   ├── public/                       # Static public assets and icons
-│   ├── next.config.ts                # Turbopack & Next.js /api proxy rewrites
-│   ├── tsconfig.json                 # Strict TypeScript configuration
-│   ├── vitest.config.ts              # Vitest test runner configuration
-│   ├── eslint.config.mjs             # Flat ESLint configuration
-│   ├── package.json                  # Frontend dependencies and scripts
-│   └── .env.example                  # Frontend environment variables template
-│
-├── backend/                          # Node.js Express Backend
-│   ├── index.js                      # Express server entry point with CORS & CSRF protection
-│   ├── auth.js                       # Session cookies, scrypt hashing, and RBAC authentication
-│   ├── admin.js                      # Admin usage limit settings & quota management
-│   ├── audit.js                      # Deterministic land document auditing engine
-│   ├── chat-statutory.js             # Grounded statutory chat evaluation engine
-│   ├── chat-store.js                 # Native SQLite chat store (transactions, cascades, revision)
-│   ├── chats.js                      # Multi-turn chat persistence & document extraction
-│   ├── ask.js                        # LLM question answering with lawyer-style reasoning
-│   ├── ask-quota.js                  # Redis Lua quota tracking & in-memory fallback
-│   ├── quota-redis.js                # Upstash Redis client with connection pooling & eval
-│   ├── legal-retrieval.js            # Qdrant Cloud vector search & Section 17A clause grouping
-│   ├── ocr.js                        # Bengali/English OCR via Tesseract and Sharp
-│   ├── pdf.js                        # PDF page extraction via PDF.js
-│   ├── local-data.js                 # User accounts & audit logs JSON store helper
-│   ├── usage-limit-settings.js       # Admin usage settings management
-│   ├── scripts/                      # Legal corpus ingestion CLI (legal.js)
-│   ├── evals/                        # Legal search evaluation suite (legal-search.json)
-│   ├── package.json                  # Backend dependencies and scripts
-│   └── .env.example                  # Backend environment variables template
-│
-├── docs/                             # Team & Architecture Documentation
-│   ├── MERGE_AND_INTEGRATION.md      # Branch merge details, Vite removal, proxy integration
-│   ├── ARCHITECTURE_AND_STRUCTURE.md # Before vs After structure, tech stack, RBAC, API map
-│   └── CHANGELOG.md                  # Release and architectural changelog
-│
-├── scripts/
-│   ├── dev.js                        # Color-coded monorepo development orchestrator
-│   └── start.js                      # Production startup orchestrator (Next.js + Express)
-│
-├── package.json                      # Root orchestrator scripts (install:all, dev:all, start, etc.)
-├── .env.example                      # Root environment variables template
-├── .gitignore                        # Monorepo git hygiene
-└── README.md                         # Main repository documentation
+├── backend/                  # Express API, SQLite store, auth, trials, plans, notifications & RAG/OCR/PDF
+├── frontend/                 # Next.js 16 + React 19 UI (landing, chat, dashboard, audit, admin)
+├── scripts/                  # Monorepo development & automation scripts
+├── package.json              # Root workspace scripts & version (1.2.0)
+└── README.md                 # Project documentation
 ```
-
-For deeper architectural breakdowns, review:
-- [docs/ARCHITECTURE_AND_STRUCTURE.md](file:///home/udnfahim/Desktop/CODE/Nothi-Ai/docs/ARCHITECTURE_AND_STRUCTURE.md)
-- [docs/MERGE_AND_INTEGRATION.md](file:///home/udnfahim/Desktop/CODE/Nothi-Ai/docs/MERGE_AND_INTEGRATION.md)
-- [docs/CHANGELOG.md](file:///home/udnfahim/Desktop/CODE/Nothi-Ai/docs/CHANGELOG.md)
 
 ---
 
-## 3. Local Development Setup
+## Environment Configuration
 
-### Prerequisites
-- **Node.js**: `>= 22.12.0`
-- **npm**: `10+`
+Configure environment variables in `backend/.env` and `frontend/.env.local` as needed. Never commit real secrets, production session keys, OAuth client secrets, or live credentials to Git.
 
-### Step 1: Clone & Install Dependencies
-Clone the repository and install all dependencies across both `frontend/` and `backend/` using the root orchestrator:
+```dotenv
+# Runtime & Server
+NODE_ENV=development
+HOST=127.0.0.1
+PORT=3001
+CLIENT_ORIGIN=http://localhost:3000,[http://127.0.0.1:3000](http://127.0.0.1:3000)
+SESSION_SECRET=replace-with-a-random-32-character-or-longer-secret-key
+COOKIE_SAMESITE_NONE=false
 
-```bash
-git clone https://github.com/your-org/Nothi-Ai.git
-cd Nothi-Ai
+# Optional Initial Provisioning Accounts (clear SUPER_ADMIN_* after bootstrap)
+SUPER_ADMIN_USERNAME=
+SUPER_ADMIN_PASSWORD=
+USER_EMAIL=user@example.com
+USER_PASSWORD=ChangeMe123!
 
-# Installs dependencies concurrently in frontend/ and backend/
-npm run install:all
+# Optional External Services (RAG, LLM, Vector DB & Rate Limiting)
+REDIS_URL=
+OPENROUTER_API_KEY=
+QDRANT_URL=
+QDRANT_API_KEY=
+QDRANT_LEGAL_COLLECTION=nothi-legal
+
+# Rate Limiting & Token Quotas (resets at midnight UTC)
+NOTHI_ASK_PER_MINUTE=5
+NOTHI_ASK_PER_DAY=10
+NOTHI_ASK_MAX_OUTPUT_TOKENS=500
+NOTHI_ASK_DAILY_TOKEN_BUDGET=50000
+
+# Google OAuth 2.0 (configure via environment / secret manager)
+GOOGLE_OAUTH_CLIENT_ID=
+GOOGLE_OAUTH_CLIENT_SECRET=
+GOOGLE_OAUTH_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
 ```
 
-### Step 2: Configure Environment Variables
+---
 
-#### Frontend Configuration (`frontend/.env.local`)
-Create `frontend/.env.local` by copying `frontend/.env.example`:
+## Local Setup, Build & Test Verification
+
+### 1. Install Dependencies
 ```bash
-cp frontend/.env.example frontend/.env.local
-```
-Key variables:
-- `NEXT_PUBLIC_APP_URL=http://localhost:3000` (Public frontend origin)
-- `INTERNAL_API_URL=http://127.0.0.1:3001` (Internal Next.js proxy rewrite destination)
-
-#### Backend Configuration (`backend/.env`)
-Create `backend/.env` by copying `backend/.env.example`:
-```bash
-cp backend/.env.example backend/.env
-```
-Key variables:
-- `PORT=3001` (Backend server port)
-- `SESSION_SECRET=your-random-32-byte-secret` (Cookie session signing key)
-- `CLIENT_ORIGIN=http://localhost:3000` (Allowed CORS origin)
-- `REDIS_URL="rediss://..."` (Upstash Redis URL for distributed Lua rate limiting and quota tracking)
-- `OPENROUTER_API_KEY=sk-or-v1-...` (OpenRouter API key for LLM legal analysis)
-- `QDRANT_URL=https://...` (Qdrant Cloud vector search endpoint)
-- `QDRANT_API_KEY=...` (Qdrant API key)
-- `QDRANT_LEGAL_COLLECTION=nothi-legal-official` (Qdrant statutory collection)
-
-**Provision the Super Admin and optional local user**
-
-On a fresh database, set `SUPER_ADMIN_USERNAME` and `SUPER_ADMIN_PASSWORD` in `backend/.env`. Use a unique password of 16–128 characters from your team's password manager. Start the backend and verify the Super Admin can sign in. Then remove both bootstrap entries from `backend/.env` and restart. The account and password hash persist in `backend/data/auth.sqlite`. Keep the credentials in your team's approved secret-sharing tool.
-
-For an existing environment-seeded administrator, use the existing username and a fresh password to provision that account as Super Admin. Existing standard accounts cannot be promoted by bootstrap. Remove obsolete `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `NOTHI_ADMIN_USER_IDS` entries from older local configurations.
-
-Optional local user settings:
-```ini
-# Regular vetting user (access to chat, audit, OCR, PDF)
-USER_EMAIL=user
-USER_PASSWORD=UserPassword123!
+npm install
+npm --prefix backend install
+npm --prefix frontend install
 ```
 
-#### Optional Google sign-in
-
-Create a Google OAuth **Web application** client. Add
-`http://localhost:3000/api/auth/google/callback` as an authorized redirect URI.
-Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and
-`GOOGLE_OAUTH_REDIRECT_URI` in `backend/.env`, then restart the backend.
-Open the frontend using the same origin as the configured redirect URI. If the
-Google app is in testing mode, use an account on its test-user list.
-
-In production, register the public frontend's HTTPS callback URI and include that
-origin in `CLIENT_ORIGIN`. Keep the client secret on the backend. Signing in
-with Google creates a standard account on first use. Existing password accounts
-with the same email continue to use password sign-in.
-
-### Step 3: Run the Monorepo
-Start both the Next.js frontend (`:3000`) and the Node.js backend (`:3001`) simultaneously:
-
+### 2. Start Development Servers
 ```bash
+# Start frontend (:3000) and backend (:3001)
 npm run dev:all
 ```
 
-Once running:
-- **Frontend App**: [http://localhost:3000](http://localhost:3000)
-- **Direct Backend Health**: [http://127.0.0.1:3001/api/health](http://127.0.0.1:3001/api/health)
-- **Proxied Backend Health**: [http://localhost:3000/api/health](http://localhost:3000/api/health)
-
-You can also run stacks independently:
+If port `3001` is already occupied by a previous process:
 ```bash
-npm run dev:frontend   # Starts only Next.js (port 3000)
-npm run dev:backend    # Starts only Express (port 3001)
+fuser -k 3001/tcp 2>/dev/null || true
+npm run dev:all
 ```
 
-#### Production Mode
-To launch both production frontend (`next start`) and production backend (`node index.js`) via the production orchestrator:
+### 3. Run Build & Tests
 ```bash
-npm run build          # Builds production Next.js assets
-npm start              # Starts both production frontend & backend
+npm --prefix frontend run build
+npm --prefix backend test
+npm --prefix frontend test
 ```
 
 ---
 
-## 4. Verification & Testing
+## Security, Privacy & License
 
-Execute code quality checks and tests from the root:
-
-```bash
-# 1. Run ESLint checks across the frontend
-npm run lint
-
-# 2. Run Vitest unit tests (citations, chat, markdown)
-npm test
-
-# 3. Compile and build the Next.js production bundle
-npm run build
-```
-
----
-
-## 5. Role-Based Access Control (RBAC) & Authentication-First Access
-
-Nothi AI enforces strict server-enforced role separation and authentication-first routing:
-
-### Access Matrix
-
-| Role / Persona | Landing & Pricing | Chat (`/chat`) | Audit (`/audit`) | User Dashboard (`/dashboard`) | Admin Panel (`/admin`) | Functional APIs & Quotas |
-|---|---|---|---|---|---|---|
-| **Guest (Unauthenticated)** | Visible (Chat options hidden; replaced with Sign-in CTAs) | Blocked (Sign-in Gate) | Blocked (Sign-in Gate) | Blocked (Sign-in Gate) | Blocked (Sign-in Gate) | `401 Unauthorized` |
-| **Vetting User (`role: user`)** | Full Access | Full Access | Full Access | Full Access (Quota, History) | **Blocked** (Redirects to `/dashboard`) | Allowed; `403 Forbidden` on `/api/admin/*` |
-| **Administrator (`role: admin`)** | Full Access | Full Access | Full Access | Full Access | Full Access (Live Health, Limit Controls) | Full CRUD on Admin APIs (`200 OK`) |
-
-### Post-Login Automatic Routing
-- Logging in as **Admin** immediately routes to **`/admin`**.
-- Logging in as **User** immediately routes to **`/dashboard`**.
-
-### Local authentication
-
-To provision a Super Admin, follow the setup steps above. Password registration and sign-in require the scope acknowledgement shown on the form.
-
-
-## 6. Deploying to Vercel
-
-The frontend is a standalone Next.js 16 (App Router) application located in `frontend/`.
-
-> [!IMPORTANT]
-> **Vercel Root Directory Configuration**: When importing this repository into Vercel, you **must set the Root Directory to `frontend`**.
-
-1. In the Vercel dashboard, click **Add New Project** and select this repository.
-2. In the **Project Settings**:
-   - **Root Directory**: `frontend`
-   - **Framework Preset**: **Next.js** (auto-detected)
-   - **Node.js Version**: **22.x** (in General Settings)
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `.next`
-3. Add Production Environment Variables:
-   - `NEXT_PUBLIC_APP_URL`: Your production domain (e.g., `https://nothiai.com`).
-   - `INTERNAL_API_URL`: URL of your deployed backend service (e.g., Railway, Render, Cloud Run).
-
----
-
-## License & Copyright
-
-© 2026 Pointfex (https://pointfex.com/). All Rights Reserved. Developed by Team Boron. See LICENSE for full terms.
+* **Security & Privacy:** Chat sessions are strictly isolated per owner (`403` on unauthorized cross-user access), authorization checks run server-side, Super Admin accounts are protected, and `.env`, `.env.local`, local SQLite database files, and credentials must never be committed to Git.
+* **Legal Scope Notice:** Nothi AI assists with Bangladeshi property law research and document vetting workflows and does not constitute formal legal advice.
+* **Copyright & License:** © Pointfex ([https://pointfex.com/](https://pointfex.com/)). All rights reserved by Pointfex. Developed by **Team Boron**.
