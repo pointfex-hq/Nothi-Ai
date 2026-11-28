@@ -3,9 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { PLANS, PlanConfig } from '@/config/plans';
+import { useManagedPlans } from '@/lib/admin-api';
 import { ContactModal } from './ContactModal';
 
 export function PricingSection({ showFaq = true }: { showFaq?: boolean }) {
+  const managedPlans = useManagedPlans();
   const [isYearly, setIsYearly] = useState(false);
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -20,7 +22,7 @@ export function PricingSection({ showFaq = true }: { showFaq?: boolean }) {
   const FAQ_ITEMS = [
     {
       q: 'Which documents are supported in Phase 1?',
-      a: 'Phase 1 deterministically vets the primary Bangladeshi property conveyance triad: Saf Kabala deeds (সাফ কবলা), Collectorate RS and BS Khatian ledgers (আরএস ও বিএস খতিয়ান), and National ID smart cards (জাতীয় পরিচয়পত্র). PDF, JPG, and PNG formats up to 15 MB per document are supported.',
+      a: 'Phase 1 deterministically vets the primary Bangladeshi property conveyance triad: Saf Kabala deeds (সাফ কবলা), Collectorate RS and BS Khatian ledgers (আরএস ও বিএস খতিয়ান), and National ID smart cards (জাতীয় পরিচয়পত্র). PDF, JPG, PNG, and WebP formats up to 5 MB per document are supported.',
     },
     {
       q: 'How is statutory accuracy protected against AI hallucination?',
@@ -91,7 +93,23 @@ export function PricingSection({ showFaq = true }: { showFaq?: boolean }) {
 
         {/* ── 3 PRICING CARDS (FREE, BASIC, PRO) ── */}
         <div className="mt-14 grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
-          {PLANS.map((plan: PlanConfig) => {
+          {PLANS.map((basePlan: PlanConfig, idx: number) => {
+            const managedId = basePlan.id === 'free' ? 'basic' : basePlan.id === 'basic' ? 'plus' : 'pro';
+            const override = managedPlans.find((p) => p.id === managedId) || managedPlans[idx];
+            const plan: PlanConfig = override
+              ? {
+                  ...basePlan,
+                  name: override.name,
+                  tagline: override.tagline,
+                  recommended: override.recommended,
+                  priceMonthlyBdt: override.priceMonthlyBdt,
+                  priceYearlyBdt: override.priceYearlyBdt,
+                  features: override.features.map((text) => ({ text, included: true })),
+                }
+              : basePlan;
+
+            if (override && !override.active) return null;
+
             const isRec = plan.recommended;
             const price = isYearly ? plan.priceYearlyBdt : plan.priceMonthlyBdt;
 

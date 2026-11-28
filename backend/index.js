@@ -8,7 +8,8 @@ try {
 }
 
 const express = require('express');
-const { authRouter, requireUser } = require('./auth');
+const { authRouter, userRouter, notificationRouter, requireUser, requireChatAccess, consumeMessageQuota, initializeEnvUsers } = require('./auth');
+const { listPlans } = require('./auth-store');
 const adminRouter = require('./admin');
 const { askRouter } = require('./ask');
 const { ocrRouter } = require('./ocr');
@@ -78,10 +79,25 @@ app.get('/api/health', (_request, response) => {
 
 // Mount live API routers
 app.use('/api/auth', authRouter);
+app.use('/api/user', requireUser, userRouter);
+app.use('/api/notifications', requireUser, notificationRouter);
+app.get('/api/plans', (_request, response) => {
+  response.json(listPlans());
+});
 app.use('/api/admin', adminRouter);
 app.use('/api/audit', requireUser, auditRouter);
 app.use('/api/chat', requireUser, chatStatutoryRouter);
-app.use('/api/ask', requireUser, askRouter);
+app.use('/api/ask', requireUser, (request, response, next) => {
+  if (request.method !== 'POST') return next();
+  return requireChatAccess(request, response, () => {
+    response.on('finish', () => {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        consumeMessageQuota(response.locals.user);
+      }
+    });
+    next();
+  });
+}, askRouter);
 app.use('/api/ocr', requireUser, ocrRouter);
 app.use('/api/extract', requireUser, pdfRouter);
 app.use('/api/chats', requireUser, chatRouter);
@@ -118,11 +134,16 @@ app.use((error, _request, response, _next) => {
   response.status(status).json({ error: message });
 });
 
-app.listen(port, host, error => {
-  if (error) {
-    console.error(`Could not start Nothi AI at http://${host}:${port} (${error.code ?? 'unknown error'}).`);
-    process.exitCode = 1;
-    return;
-  }
-  console.log(`Server listening at http://${host}:${port}`);
+initializeEnvUsers().then(() => {
+  app.listen(port, host, error => {
+    if (error) {
+      console.error(`Could not start Nothi AI at http://${host}:${port} (${error.code ?? 'unknown error'}).`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Server listening at http://${host}:${port}`);
+  });
+}).catch(error => {
+  console.error('Could not start Nothi AI:', error.message);
+  process.exitCode = 1;
 });

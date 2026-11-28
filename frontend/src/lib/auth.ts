@@ -1,7 +1,8 @@
 'use client';
 
 import { useSyncExternalStore, useEffect } from 'react';
-import { serverApi } from '@/lib/api';
+import { serverApi, ServerUser, TrialStatus, UserPlanId } from '@/lib/api';
+import { getRole, isAdmin } from '@/lib/role';
 
 export interface NothiUser {
   id: string;
@@ -9,8 +10,41 @@ export interface NothiUser {
   email: string;
   chamber?: string;
   barNumber?: string;
-  plan?: 'free' | 'basic' | 'pro';
+  plan: UserPlanId;
+  trialStatus: TrialStatus;
+  messageAllowance: number;
+  messagesUsed: number;
+  remainingMessages: number;
+  trialRequestedAt?: number | null;
+  trialReason?: string | null;
+  isSuperAdmin?: boolean;
   role: 'admin' | 'user';
+}
+
+function mapServerUser(serverUser: ServerUser, fallbackChamber?: string): NothiUser {
+  const normalizedRole = getRole(serverUser) || 'user';
+  const plan: UserPlanId = normalizedRole === 'admin' ? 'pro' : (serverUser.plan || 'free');
+  const trialStatus: TrialStatus = normalizedRole === 'admin' ? 'approved' : (serverUser.trialStatus || 'none');
+  const messageAllowance = Number(serverUser.messageAllowance ?? (plan === 'pro' ? 999999 : 0));
+  const messagesUsed = Number(serverUser.messagesUsed ?? 0);
+  const remainingMessages = Number(
+    serverUser.remainingMessages ?? Math.max(0, messageAllowance - messagesUsed)
+  );
+  return {
+    id: serverUser.id,
+    name: serverUser.name || serverUser.username.split('@')[0],
+    email: serverUser.username,
+    chamber: fallbackChamber || (normalizedRole === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
+    plan,
+    trialStatus,
+    messageAllowance,
+    messagesUsed,
+    remainingMessages,
+    trialRequestedAt: serverUser.trialRequestedAt ?? null,
+    trialReason: serverUser.trialReason ?? null,
+    isSuperAdmin: Boolean(serverUser.isSuperAdmin),
+    role: normalizedRole,
+  };
 }
 
 const STORAGE_KEY = 'nothi_ai_user_v1';
@@ -61,6 +95,9 @@ export function setStoredUser(user: NothiUser): void {
 export function clearStoredUser(): void {
   if (typeof window === 'undefined') return;
   try {
+    cachedUserJson = null;
+    cachedUserObj = null;
+    sessionChecked = false;
     localStorage.removeItem(STORAGE_KEY);
     clearChatCaches();
     window.dispatchEvent(new Event(EVENT_NAME));
@@ -71,11 +108,19 @@ export function clearStoredUser(): void {
 
 function subscribe(callback: () => void) {
   if (typeof window === 'undefined') return () => {};
+  const handlePageShow = (e: PageTransitionEvent) => {
+    if (e.persisted) {
+      sessionChecked = false;
+      callback();
+    }
+  };
   window.addEventListener(EVENT_NAME, callback);
   window.addEventListener('storage', callback);
+  window.addEventListener('pageshow', handlePageShow);
   return () => {
     window.removeEventListener(EVENT_NAME, callback);
     window.removeEventListener('storage', callback);
+    window.removeEventListener('pageshow', handlePageShow);
   };
 }
 
@@ -101,79 +146,105 @@ function getServerSnapshot(): NothiUser | null {
 }
 
 let sessionChecked = false;
+let sessionLoading = true;
+const loadingListeners = new Set<() => void>();
+
+function notifyLoading() {
+  loadingListeners.forEach((cb) => cb());
+}
+
+function subscribeLoading(cb: () => void) {
+  loadingListeners.add(cb);
+  return () => {
+    loadingListeners.delete(cb);
+  };
+}
+
+function getLoadingSnapshot() {
+  return sessionLoading;
+}
+
+function getLoadingServerSnapshot() {
+  return true;
+}
 
 export function useAuth() {
   const user = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const isLoading = useSyncExternalStore(subscribeLoading, getLoadingSnapshot, getLoadingServerSnapshot);
 
   // Synchronize session with backend httpOnly cookie on client mount
   useEffect(() => {
-    if (typeof window === 'undefined' || sessionChecked) return;
+    if (typeof window === 'undefined' || sessionChecked) {
+      if (sessionChecked && sessionLoading) {
+        sessionLoading = false;
+        notifyLoading();
+      }
+      return;
+    }
     sessionChecked = true;
+    sessionLoading = true;
+    notifyLoading();
 
     serverApi.auth
       .getSession()
       .then(({ user: serverUser }) => {
         if (serverUser) {
-          const current = getStoredUser();
-          const updated: NothiUser = {
-            id: serverUser.id,
-            name: current?.name || serverUser.username.split('@')[0],
-            email: serverUser.username,
-            chamber: current?.chamber || (serverUser.role === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
-            plan: serverUser.role === 'admin' ? 'pro' : 'basic',
-            role: serverUser.role,
-          };
-          setStoredUser(updated);
+          const cached = getStoredUser();
+          const current = cached?.id === serverUser.id ? cached : null;
+          setStoredUser(mapServerUser(serverUser, current?.chamber));
         } else if (getStoredUser()) {
           clearStoredUser();
         }
       })
       .catch((err) => {
         console.warn('Could not verify server auth session:', err);
+      })
+      .finally(() => {
+        sessionLoading = false;
+        notifyLoading();
       });
   }, []);
 
-  const signIn = async (credentials: { email: string; password: string; name?: string; chamber?: string }) => {
+  const refreshSession = async (): Promise<NothiUser | null> => {
+    const { user: serverUser } = await serverApi.auth.getSession();
+    if (!serverUser) {
+      clearStoredUser();
+      return null;
+    }
+    const cached = getStoredUser();
+    const mapped = mapServerUser(serverUser, cached?.id === serverUser.id ? cached.chamber : undefined);
+    setStoredUser(mapped);
+    return mapped;
+  };
+
+  const signIn = async (credentials: { email: string; password: string; acknowledgeScope: boolean; name?: string; chamber?: string }) => {
     const { user: serverUser } = await serverApi.auth.signIn({
       username: credentials.email,
       password: credentials.password,
+      acknowledgeScope: credentials.acknowledgeScope,
     });
 
-    const displayName =
-      credentials.name ||
-      credentials.email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-
-    const authUser: NothiUser = {
-      id: serverUser.id,
-      name: displayName.length > 2 ? displayName : 'Advocate',
-      email: serverUser.username,
-      chamber: credentials.chamber || (serverUser.role === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
-      plan: serverUser.role === 'admin' ? 'pro' : 'basic',
-      role: serverUser.role,
-    };
+    const authUser = mapServerUser(serverUser, credentials.chamber);
+    if (credentials.name && credentials.name.trim().length > 2) {
+      authUser.name = credentials.name.trim();
+    }
 
     setStoredUser(authUser);
     return authUser;
   };
 
-  const register = async (credentials: { email: string; password: string; name?: string; chamber?: string }) => {
+  const register = async (credentials: { email: string; password: string; acknowledgeScope: boolean; name: string; chamber?: string }) => {
     const { user: serverUser } = await serverApi.auth.register({
-      username: credentials.email,
+      email: credentials.email,
+      name: credentials.name,
       password: credentials.password,
+      acknowledgeScope: credentials.acknowledgeScope,
     });
 
-    const displayName =
-      credentials.name ||
-      credentials.email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-
-    const authUser: NothiUser = {
-      id: serverUser.id,
-      name: displayName,
-      email: serverUser.username,
-      chamber: credentials.chamber || 'Chamber Counsel',
-      plan: 'basic',
-      role: serverUser.role,
-    };
+    const authUser = mapServerUser(serverUser, credentials.chamber);
+    if (credentials.name && credentials.name.trim()) {
+      authUser.name = credentials.name.trim();
+    }
 
     setStoredUser(authUser);
     return authUser;
@@ -192,23 +263,29 @@ export function useAuth() {
   const updateProfile = async (data: { name?: string; currentPassword?: string; newPassword?: string }) => {
     const res = await serverApi.auth.updateProfile(data);
     const current = getStoredUser();
-    if (current) {
-      const updated: NothiUser = {
-        ...current,
-        name: res.user.name || (data.name ? data.name : current.name),
-      };
-      setStoredUser(updated);
-    }
+    const updated = mapServerUser(res.user, current?.chamber);
+    setStoredUser(updated);
+    return res;
+  };
+
+  const requestTrial = async (reason: string) => {
+    const res = await serverApi.user.requestTrial(reason);
+    const current = getStoredUser();
+    const updated = mapServerUser(res.user, current?.chamber);
+    setStoredUser(updated);
     return res;
   };
 
   return {
     user,
+    isLoading,
     isAuthenticated: !!user,
-    isAdmin: user?.role === 'admin',
+    isAdmin: isAdmin(user),
     signIn,
     register,
     signOut,
     updateProfile,
+    refreshSession,
+    requestTrial,
   };
 }

@@ -26,7 +26,7 @@ export interface PlanConfig {
 export const PLANS: PlanConfig[] = [
   {
     id: 'free',
-    name: 'Free',
+    name: 'Basic',
     tagline: 'For independent advocates exploring statutory vetting',
     recommended: false,
     badge: 'Starter',
@@ -45,12 +45,12 @@ export const PLANS: PlanConfig[] = [
   },
   {
     id: 'basic',
-    name: 'Basic',
+    name: 'Plus',
     tagline: 'For solo advocates and growing legal chambers',
     recommended: true,
     badge: 'Most popular',
-    priceMonthlyBdt: 2500,
-    priceYearlyBdt: 24000,
+    priceMonthlyBdt: 1500,
+    priceYearlyBdt: 14400,
     ctaText: 'Get Basic',
     ctaType: 'request-access',
     features: [
@@ -69,8 +69,8 @@ export const PLANS: PlanConfig[] = [
     tagline: 'For commercial banks, financial institutions & syndicates',
     recommended: false,
     badge: 'Enterprise',
-    priceMonthlyBdt: 7500,
-    priceYearlyBdt: 72000,
+    priceMonthlyBdt: 4500,
+    priceYearlyBdt: 43200,
     ctaText: 'Upgrade to Pro',
     ctaType: 'talk-to-us',
     features: [
