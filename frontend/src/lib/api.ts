@@ -330,6 +330,15 @@ export const serverApi = {
       return apiRequest<ServerAdminUser[]>('/api/admin/users');
     },
 
+    async getUserUsage(id: string): Promise<{
+      questionsUsed: number;
+      questionsLimit: number;
+      tokensUsed: number;
+      tokensLimit: number;
+    }> {
+      return apiRequest(`/api/admin/users/${id}/usage`);
+    },
+
     async updateUserStatus(id: string, status: ServerAdminUser['status']): Promise<ServerAdminUser> {
       return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/status`, {
         method: 'PATCH',

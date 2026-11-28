@@ -48,6 +48,30 @@
   --radius-md:    4px;
 }
 
+/* Optional Crisp Light & Dark Theme Variants */
+:root[data-theme="light"] {
+  --paper:        #f8fafc;
+  --paper-light:  #ffffff;
+  --paper-dark:   #eef2f6;
+  --ink:          #0f172a;
+  --ink-muted:    #475569;
+  --border:       #cbd5e1;
+  --border-light: #e2e8f0;
+}
+
+:root[data-theme="dark"] {
+  --paper:        #161917;
+  --paper-light:  #1e2320;
+  --paper-dark:   #262c28;
+  --ink:          #f1efe9;
+  --ink-muted:    #b2b0a8;
+  --green-deep:   #2d6a4f;
+  --green-mid:    #40916c;
+  --brass:        #c9a66b;
+  --border:       #333b36;
+  --border-light: #2a312c;
+}
+
 @theme inline {
   --color-background:   var(--background);
   --color-foreground:   var(--foreground);

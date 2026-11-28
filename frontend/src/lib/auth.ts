@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore, useEffect } from 'react';
 import { serverApi } from '@/lib/api';
+import { getRole, isAdmin } from '@/lib/role';
 
 export interface NothiUser {
   id: string;
@@ -61,6 +62,9 @@ export function setStoredUser(user: NothiUser): void {
 export function clearStoredUser(): void {
   if (typeof window === 'undefined') return;
   try {
+    cachedUserJson = null;
+    cachedUserObj = null;
+    sessionChecked = false;
     localStorage.removeItem(STORAGE_KEY);
     clearChatCaches();
     window.dispatchEvent(new Event(EVENT_NAME));
@@ -71,11 +75,19 @@ export function clearStoredUser(): void {
 
 function subscribe(callback: () => void) {
   if (typeof window === 'undefined') return () => {};
+  const handlePageShow = (e: PageTransitionEvent) => {
+    if (e.persisted) {
+      sessionChecked = false;
+      callback();
+    }
+  };
   window.addEventListener(EVENT_NAME, callback);
   window.addEventListener('storage', callback);
+  window.addEventListener('pageshow', handlePageShow);
   return () => {
     window.removeEventListener(EVENT_NAME, callback);
     window.removeEventListener('storage', callback);
+    window.removeEventListener('pageshow', handlePageShow);
   };
 }
 
@@ -101,14 +113,44 @@ function getServerSnapshot(): NothiUser | null {
 }
 
 let sessionChecked = false;
+let sessionLoading = true;
+const loadingListeners = new Set<() => void>();
+
+function notifyLoading() {
+  loadingListeners.forEach((cb) => cb());
+}
+
+function subscribeLoading(cb: () => void) {
+  loadingListeners.add(cb);
+  return () => {
+    loadingListeners.delete(cb);
+  };
+}
+
+function getLoadingSnapshot() {
+  return sessionLoading;
+}
+
+function getLoadingServerSnapshot() {
+  return true;
+}
 
 export function useAuth() {
   const user = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const isLoading = useSyncExternalStore(subscribeLoading, getLoadingSnapshot, getLoadingServerSnapshot);
 
   // Synchronize session with backend httpOnly cookie on client mount
   useEffect(() => {
-    if (typeof window === 'undefined' || sessionChecked) return;
+    if (typeof window === 'undefined' || sessionChecked) {
+      if (sessionChecked && sessionLoading) {
+        sessionLoading = false;
+        notifyLoading();
+      }
+      return;
+    }
     sessionChecked = true;
+    sessionLoading = true;
+    notifyLoading();
 
     serverApi.auth
       .getSession()
@@ -116,13 +158,14 @@ export function useAuth() {
         if (serverUser) {
           const cached = getStoredUser();
           const current = cached?.id === serverUser.id ? cached : null;
+          const normalizedRole = getRole(serverUser) || 'user';
           const updated: NothiUser = {
             id: serverUser.id,
             name: serverUser.name || serverUser.username.split('@')[0],
             email: serverUser.username,
-            chamber: current?.chamber || (serverUser.role === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
-            plan: serverUser.role === 'admin' ? 'pro' : 'basic',
-            role: serverUser.role,
+            chamber: current?.chamber || (normalizedRole === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
+            plan: normalizedRole === 'admin' ? 'pro' : 'basic',
+            role: normalizedRole,
           };
           setStoredUser(updated);
         } else if (getStoredUser()) {
@@ -131,6 +174,10 @@ export function useAuth() {
       })
       .catch((err) => {
         console.warn('Could not verify server auth session:', err);
+      })
+      .finally(() => {
+        sessionLoading = false;
+        notifyLoading();
       });
   }, []);
 
@@ -145,13 +192,14 @@ export function useAuth() {
       credentials.name ||
       credentials.email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
+    const normalizedRole = getRole(serverUser) || 'user';
     const authUser: NothiUser = {
       id: serverUser.id,
       name: displayName.length > 2 ? displayName : 'Advocate',
       email: serverUser.username,
-      chamber: credentials.chamber || (serverUser.role === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
-      plan: serverUser.role === 'admin' ? 'pro' : 'basic',
-      role: serverUser.role,
+      chamber: credentials.chamber || (normalizedRole === 'admin' ? 'Chamber Administrator' : 'Chamber Counsel'),
+      plan: normalizedRole === 'admin' ? 'pro' : 'basic',
+      role: normalizedRole,
     };
 
     setStoredUser(authUser);
@@ -208,8 +256,9 @@ export function useAuth() {
 
   return {
     user,
+    isLoading,
     isAuthenticated: !!user,
-    isAdmin: user?.role === 'admin',
+    isAdmin: isAdmin(user),
     signIn,
     register,
     signOut,

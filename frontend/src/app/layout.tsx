@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Noto_Serif_Bengali, Lora } from "next/font/google";
 import { LangProvider } from "@/lib/lang";
 import { ChatProvider } from "@/context/ChatContext";
+import { ToastProvider } from "@/components/ui/ToastProvider";
+import { ThemeSync } from "@/components/ui/ThemeSync";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { ChatFloatingLauncher } from "@/components/chat/ChatFloatingLauncher";
@@ -71,12 +73,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to main content
         </a>
         <LangProvider>
-          <ChatProvider>
-            <Header />
-            <main id="main-content" className="flex-1 w-full">{children}</main>
-            <Footer />
-            <ChatFloatingLauncher />
-          </ChatProvider>
+          <ThemeSync />
+          <ToastProvider>
+            <ChatProvider>
+              <Header />
+              <main id="main-content" className="flex-1 w-full">{children}</main>
+              <Footer />
+              <ChatFloatingLauncher />
+            </ChatProvider>
+          </ToastProvider>
         </LangProvider>
       </body>
     </html>
