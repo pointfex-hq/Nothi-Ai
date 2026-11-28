@@ -1182,9 +1182,6 @@ export default function ChatPage() {
             <span className="hidden sm:inline-block font-bangla text-base text-ink-muted/80 ml-0.5">
               নথি এআই
             </span>
-            <span className="hidden md:inline-block text-[11px] font-mono px-1.5 py-0.5 rounded-full bg-paper-dark border border-border/70 text-ink-muted whitespace-nowrap">
-              v1.2
-            </span>
           </Link>
         </div>
 
@@ -1344,16 +1341,56 @@ export default function ChatPage() {
               )}
             </div>
 
-            {/* Sidebar Safe Footer: One disclaimer text link only (laws_corpus.json) */}
-            <div className="p-4 border-t border-border/80 text-center pb-8 safe-bottom">
-              <button
-                type="button"
-                onClick={() => setCorpusListOpen(true)}
-                className="text-xs font-mono text-ink-muted hover:text-green-deep transition-colors cursor-pointer"
-                title="View verified statutory corpus"
+            {/* Sidebar Navigation Shortcuts + Compact Usage Summary + Safe Footer */}
+            <div className="border-t border-border/80 bg-[#FAF7F2] px-3 py-2.5 space-y-1 pb-10">
+              {mounted && user && quota && (
+                <div className="px-2.5 py-1.5 mb-1 rounded-lg bg-paper border border-border/70 text-[11px] font-sans text-ink-muted flex items-center justify-between">
+                  <span>{quota.questionsUsed}/{quota.questionsLimit} Qs today</span>
+                  <span className="font-mono">
+                    {new Date(quota.resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              )}
+              {mounted && user && user.role === 'admin' && (
+                <Link
+                  href="/admin"
+                  className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-sans font-semibold text-ink hover:text-green-deep hover:bg-paper-dark/50 transition-colors"
+                >
+                  <span>{lang === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Panel'}</span>
+                </Link>
+              )}
+              {mounted && user && user.role !== 'admin' && (
+                <>
+                  <Link
+                    href="/dashboard/pricing"
+                    className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-sans font-medium text-ink-muted hover:text-green-deep hover:bg-paper-dark/50 transition-colors"
+                  >
+                    <span>{lang === 'bn' ? 'প্রাইসিং ও প্ল্যান' : 'Pricing'}</span>
+                  </Link>
+                  <Link
+                    href="/dashboard/settings"
+                    className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-sans font-medium text-ink-muted hover:text-green-deep hover:bg-paper-dark/50 transition-colors"
+                  >
+                    <span>{lang === 'bn' ? 'সেটিংস ও প্রোফাইল' : 'Settings & Profile'}</span>
+                  </Link>
+                </>
+              )}
+              <Link
+                href="/"
+                className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-sans font-medium text-ink-muted hover:text-green-deep hover:bg-paper-dark/50 transition-colors"
               >
-                laws_corpus.json
-              </button>
+                <span>{lang === 'bn' ? 'হোমপেজ (ল্যান্ডিং)' : 'Landing Page'}</span>
+              </Link>
+              <div className="pt-1.5 border-t border-border/50 text-center pb-2 safe-bottom">
+                <button
+                  type="button"
+                  onClick={() => setCorpusListOpen(true)}
+                  className="text-[11px] font-mono text-ink-muted hover:text-green-deep transition-colors cursor-pointer"
+                  title="View verified statutory corpus"
+                >
+                  laws_corpus.json
+                </button>
+              </div>
             </div>
           </div>
         </aside>
@@ -1366,6 +1403,14 @@ export default function ChatPage() {
           role="log"
           aria-live="polite"
         >
+          {mounted && user?.role === 'admin' && (
+            <div className="bg-[#181c20] text-[#f5f0e8] px-4 py-1.5 text-xs font-sans flex items-center justify-between border-b border-[#2b3238] shrink-0">
+              <span>Admin Test Mode — isolated from user chats</span>
+              <Link href="/admin" className="text-[#d4b483] font-semibold hover:underline">
+                Back to Admin →
+              </Link>
+            </div>
+          )}
           <div className="flex-1 flex flex-col justify-between max-w-[760px] mx-auto w-full px-4 sm:px-6 py-6 sm:py-8">
             {/* ── EMPTY STATE (CLERK'S READING ROOM) ── */}
             {messages.length === 0 && !isThinking && !isStreaming ? (

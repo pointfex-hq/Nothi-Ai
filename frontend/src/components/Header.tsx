@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useLang } from '@/lib/lang';
 import { Logo } from './Logo';
 import { useAuth } from '@/lib/auth';
+import { isAdmin } from '@/lib/role';
 import { SignInModal } from '@/components/auth/SignInModal';
 import { UserMenu } from '@/components/auth/UserMenu';
 
@@ -147,8 +148,8 @@ export function Header() {
     { id: 'citations', labelEn: 'Citations', labelBn: 'আইনি ধারা', href: isHome ? '#citations' : '/#citations' },
   ];
 
-  // If on dedicated /chat page, Header is suppressed in favor of the chat page's single authoritative header
-  if (pathname === '/chat') {
+  // Suppress global Header inside dedicated /chat, /admin/*, and /dashboard/* layouts
+  if (pathname === '/chat' || pathname.startsWith('/admin') || pathname.startsWith('/dashboard')) {
     return null;
   }
 
@@ -247,6 +248,14 @@ export function Header() {
               {mounted && (
                 user ? (
                   <div className="flex items-center gap-2">
+                    {isAdmin(user) && (
+                      <Link
+                        href="/admin"
+                        className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-brass/60 bg-paper hover:bg-paper-dark text-ink font-sans text-xs font-semibold transition-all cursor-pointer"
+                      >
+                        <span>{lang === 'bn' ? 'অ্যাডমিন' : 'Admin'}</span>
+                      </Link>
+                    )}
                     <Link
                       href="/chat"
                       className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-green-deep hover:bg-green-mid text-paper font-sans text-xs font-semibold shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer"

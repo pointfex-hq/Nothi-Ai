@@ -4,6 +4,7 @@ import { serverApi } from '@/lib/api';
 import { useState, useEffect, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
+import { isAdmin } from '@/lib/role';
 
 interface SignInModalProps {
   isOpen: boolean;
@@ -91,7 +92,7 @@ export function SignInModal({ isOpen, onClose, defaultTab = 'signin' }: SignInMo
       });
       setIsLoading(false);
       onClose();
-      router.push('/dashboard');
+      router.push('/chat');
     } catch (err: unknown) {
       setIsLoading(false);
       setError(err instanceof Error ? err.message : 'Registration failed. Try again.');
@@ -121,10 +122,10 @@ export function SignInModal({ isOpen, onClose, defaultTab = 'signin' }: SignInMo
       });
       setIsLoading(false);
       onClose();
-      if (authUser.role === 'admin') {
+      if (isAdmin(authUser)) {
         router.push('/admin');
       } else {
-        router.push('/dashboard');
+        router.push('/chat');
       }
     } catch (err: unknown) {
       setIsLoading(false);

@@ -22,8 +22,15 @@ export function ChatFloatingLauncher() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Suppress floating button when already on the dedicated /chat page or when unauthenticated
-  if (pathname === '/chat' || !user) return null;
+  // Suppress floating button inside /chat, /admin/*, /dashboard/* panels or when unauthenticated
+  if (
+    pathname === '/chat' ||
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/dashboard') ||
+    !user
+  ) {
+    return null;
+  }
 
   return (
     <div className="fixed bottom-6 right-6 sm:bottom-8 sm:right-8 z-40 select-none">
