@@ -25,8 +25,6 @@ import type {
   ServerUsageLimits,
   ServerAdminUser,
   ServerAuditLog,
-  ServerAccessLogPage,
-  ServerLegalCollectionStatus,
 } from '@/types/server';
 
 export * from '@/types/server';
@@ -53,15 +51,22 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let errorMessage = `API request failed with status ${response.status}`;
+    let errorCode: string | undefined;
     try {
       const errorJson = await response.json();
       if (errorJson && typeof errorJson.error === 'string') {
         errorMessage = errorJson.error;
       }
+      if (errorJson && typeof errorJson.code === 'string') {
+        errorCode = errorJson.code;
+      }
     } catch {
       // response was not JSON
     }
-    throw new Error(errorMessage);
+    const err = new Error(errorMessage) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    if (errorCode) err.code = errorCode;
+    throw err;
   }
 
   if (response.status === 204) {
@@ -81,14 +86,28 @@ export const serverApi = {
 
   /** Role-based Authentication endpoints */
   auth: {
+    async beginGoogleSignIn(acknowledgeScope = true): Promise<{ url: string }> {
+      const response = await fetch('/api/auth/google/start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ acknowledgeScope }),
+      });
+      const result: { url?: string; error?: string } = await response.json();
+      if (!response.ok || !result.url) throw new Error(result.error || 'Google sign-in is unavailable.');
+      return { url: result.url };
+    },
+
     async getSession(): Promise<{ user: ServerUser | null }> {
       return apiRequest<{ user: ServerUser | null }>('/api/auth/session');
     },
 
     async register(credentials: {
+      name: string;
       username?: string;
       email?: string;
       password: string;
+      acknowledgeScope: boolean;
     }): Promise<{ user: ServerUser }> {
       return apiRequest<{ user: ServerUser }>('/api/auth/register', {
         method: 'POST',
@@ -101,6 +120,7 @@ export const serverApi = {
       username?: string;
       email?: string;
       password: string;
+      acknowledgeScope: boolean;
     }): Promise<{ user: ServerUser }> {
       return apiRequest<{ user: ServerUser }>('/api/auth/login', {
         method: 'POST',
@@ -113,6 +133,7 @@ export const serverApi = {
       username?: string;
       email?: string;
       password: string;
+      acknowledgeScope: boolean;
     }): Promise<{ user: ServerUser }> {
       return this.signIn(credentials);
     },
@@ -140,13 +161,98 @@ export const serverApi = {
     },
   },
 
-  /** Statutory Audit Pipeline endpoints */
-  audit: {
-    async upload(bundle: AuditBundle): Promise<UploadedFile[]> {
-      return apiRequest<UploadedFile[]>('/api/audit/upload', {
+  /** User trial & self-service endpoints */
+  user: {
+    async requestTrial(reason: string): Promise<{ user: ServerUser; message: string }> {
+      return apiRequest<{ user: ServerUser; message: string }>('/api/user/trial-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bundle),
+        body: JSON.stringify({ reason }),
+      });
+    },
+
+    async requestPlan(
+      targetPlanId: string,
+      billingCycle: 'monthly' | 'yearly' = 'monthly',
+      paymentMethod: 'bkash' | 'rocket' | 'bank' = 'bkash',
+      transactionId = ''
+    ): Promise<{ message: string }> {
+      return apiRequest<{ message: string }>('/api/user/plan-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPlanId, billingCycle, paymentMethod, transactionId }),
+      });
+    },
+
+    async requestAccountDeletion(reason: string): Promise<{ message: string }> {
+      return apiRequest<{ message: string }>('/api/user/delete-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      });
+    },
+  },
+
+  /** Persistent notifications */
+  notifications: {
+    async list(): Promise<{
+      notifications: Array<{
+        id: string;
+        type: string;
+        title: string;
+        message: string;
+        meta?: {
+          userId?: string;
+          username?: string;
+          targetPlanId?: string;
+          planName?: string;
+          billingCycle?: string;
+          reason?: string;
+          status?: 'pending' | 'approved' | 'rejected';
+        };
+        isRead: boolean;
+        createdAt: number;
+      }>;
+      unreadCount: number;
+    }> {
+      return apiRequest('/api/notifications');
+    },
+
+    async markRead(id?: string): Promise<{
+      notifications: Array<{
+        id: string;
+        type: string;
+        title: string;
+        message: string;
+        meta?: {
+          userId?: string;
+          username?: string;
+          targetPlanId?: string;
+          planName?: string;
+          billingCycle?: string;
+          reason?: string;
+          status?: 'pending' | 'approved' | 'rejected';
+        };
+        isRead: boolean;
+        createdAt: number;
+      }>;
+      unreadCount: number;
+    }> {
+      return apiRequest('/api/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(id ? { id } : {}),
+      });
+    },
+  },
+
+  /** Statutory Audit Pipeline endpoints */
+  audit: {
+    async upload(file: File): Promise<UploadedFile> {
+      return apiRequest<UploadedFile>('/api/audit/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) },
+        body: file,
       });
     },
 
@@ -316,7 +422,16 @@ export const serverApi = {
       return apiRequest<ServerAdminUser[]>('/api/admin/users');
     },
 
-    async updateUserStatus(id: string, status: 'active' | 'suspended' | 'banned'): Promise<ServerAdminUser> {
+    async getUserUsage(id: string): Promise<{
+      questionsUsed: number;
+      questionsLimit: number;
+      tokensUsed: number;
+      tokensLimit: number;
+    }> {
+      return apiRequest(`/api/admin/users/${id}/usage`);
+    },
+
+    async updateUserStatus(id: string, status: ServerAdminUser['status']): Promise<ServerAdminUser> {
       return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -334,38 +449,73 @@ export const serverApi = {
       return apiRequest<ServerAuditLog[]>('/api/admin/audit-logs');
     },
 
-    async getEntryLogs(limit = 50, offset = 0): Promise<ServerAccessLogPage> {
-      return apiRequest<ServerAccessLogPage>(`/api/admin/entry-logs?limit=${limit}&offset=${offset}`);
+    async getPlanRequests(): Promise<
+      Array<{
+        id: string;
+        userId: string;
+        username: string;
+        targetPlanId: string;
+        billingCycle: string;
+        paymentMethod: string;
+        transactionId: string;
+        status: string;
+        createdAt: number;
+      }>
+    > {
+      return apiRequest('/api/admin/plan-requests');
     },
 
-    async getRagStatus(): Promise<ServerLegalCollectionStatus> {
-      return apiRequest<ServerLegalCollectionStatus>('/api/admin/rag/status');
-    },
-
-    async seedDefaultLegalCorpus(): Promise<{
-      collection: string;
-      indexedPoints: number;
-      totalPoints: number;
-      sourceFile: string;
-    }> {
-      return apiRequest('/api/admin/rag/seed/default', { method: 'POST' });
-    },
-
-    async seedLegalCorpus(corpus: unknown[]): Promise<{ indexedPoints: number }> {
-      return apiRequest<{ indexedPoints: number }>('/api/admin/rag/seed', {
+    async decideTrial(
+      id: string,
+      decision: 'approved' | 'rejected',
+      messageAllowance?: number
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/trial-decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ corpus }),
+        body: JSON.stringify({ decision, messageAllowance }),
+      });
+    },
+
+    async decidePlanRequest(
+      id: string,
+      decision: 'approved' | 'rejected',
+      plan: string
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/plan-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, plan }),
+      });
+    },
+
+    async updateUserQuota(
+      id: string,
+      messageAllowance: number,
+      resetUsed = false
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/quota`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageAllowance, resetUsed }),
+      });
+    },
+
+    async updateUserPlan(
+      id: string,
+      plan: string,
+      messageAllowance?: number
+    ): Promise<ServerAdminUser> {
+      return apiRequest<ServerAdminUser>(`/api/admin/users/${id}/plan`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan, messageAllowance }),
       });
     },
   },
 };
 
 // ── Live Audit Workspace Client ────────────────────────────────
-
-export async function uploadBundle(bundle: AuditBundle): Promise<UploadedFile[]> {
-  return serverApi.audit.upload(bundle);
-}
 
 export async function runAudit(
   bundle: AuditBundle,

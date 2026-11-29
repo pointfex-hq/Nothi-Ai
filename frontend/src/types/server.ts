@@ -2,15 +2,26 @@
  * Server API types matching backend/ endpoints
  */
 
+export type UserPlanId = 'free' | 'basic' | 'plus' | 'pro';
+export type TrialStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
 export interface ServerUser {
   id: string;
   username: string;
+  email?: string;
   name?: string;
   role: 'admin' | 'user';
+  isSuperAdmin?: boolean;
   status?: 'active' | 'suspended' | 'banned';
   createdAt?: number;
   isEnvAccount?: boolean;
-  isSuperAdmin?: boolean;
+  plan?: UserPlanId;
+  trialStatus?: TrialStatus;
+  messageAllowance?: number;
+  messagesUsed?: number;
+  remainingMessages?: number;
+  trialRequestedAt?: number | null;
+  trialReason?: string | null;
 }
 
 export interface ServerChatSummary {
@@ -56,6 +67,7 @@ export interface ServerChatMessage {
 }
 
 export interface ServerChat {
+  outOfScope?: true;
   id: string;
   title: string;
   updatedAt: number;
@@ -84,45 +96,26 @@ export interface ServerAdminUser {
   email: string;
   name?: string;
   role: 'admin' | 'user';
+  isSuperAdmin?: boolean;
   status: 'active' | 'suspended' | 'banned';
   createdAt: number;
   isEnvAccount?: boolean;
-  isSuperAdmin: boolean;
+  plan?: UserPlanId;
+  trialStatus?: TrialStatus;
+  messageAllowance?: number;
+  messagesUsed?: number;
+  remainingMessages?: number;
+  trialRequestedAt?: number | null;
+  trialReason?: string | null;
   chatCount: number;
-  usage: ServerUserUsage;
-}
-
-export interface ServerUserUsage {
-  questionsUsed: number;
-  questionsLimit: number;
-  tokensUsed: number;
-  tokensLimit: number;
-  resetAt: string;
-}
-
-export interface ServerAccessEvent {
-  id: string;
-  userId: string;
-  username: string;
-  event: 'REGISTERED' | 'LOGIN';
-  timestamp: number;
-}
-
-export interface ServerAccessLogPage {
-  entries: ServerAccessEvent[];
-  total: number;
-}
-
-export interface ServerLegalCollectionStatus {
-  collection: string;
-  exists: boolean;
-  points: number;
+  recordedTokensToday: number;
+  recordedTokensTotal: number;
 }
 
 export interface ServerAuditLog {
   id: string;
-  action: 'USER_SUSPENDED' | 'USER_BANNED' | 'USER_REACTIVATED' | 'USER_DELETED' | 'QUOTA_UPDATED' | 'RAG_INGESTED';
-  adminId: string;
+  action: string;
+  adminId: string | null;
   targetId?: string | null;
   details?: string;
   timestamp: number;

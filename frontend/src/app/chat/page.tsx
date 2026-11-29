@@ -24,14 +24,14 @@ import { ChatSessionMenu } from '@/components/chat/ChatSessionMenu';
 import { DrawerDetailModal } from '@/components/landing/citation-gate/DrawerDetailModal';
 import { useAuth } from '@/lib/auth';
 import { SignInModal } from '@/components/auth/SignInModal';
+import { AppNavbar } from '@/components/AppNavbar';
+import { ConfirmDialog } from '@/components/ui/Primitives';
 import { sendChatMessage, ChatMessage, ChatAttachment, ChatCitation } from '@/lib/chat';
 import { hasMarkdownStructure, generateFilenameFromHeading } from '@/lib/markdown';
 import { serverApi, ServerChatMessage } from '@/lib/api';
-import { getVerifiedCorpusSections } from '@/lib/citations';
 import type { CorpusSection } from '@/types';
 
 export type AskMode = 'legal' | 'document' | 'statutory';
-const verifiedSourceCount = getVerifiedCorpusSections().length;
 
 interface ChatSession {
   id: string;
@@ -89,8 +89,8 @@ const SAMPLE_DOCS = [
     size: 420 * 1024,
     labelEn: 'Sample Deed (Saf Kabala)',
     labelBn: 'নমুনা সাফ কবলা দলিল',
-    queryEn: 'Verify the ordinary 3-month Section 23 presentation window and compulsory registration for this deed.',
-    queryBn: 'এই দলিলের সাধারণ ৩ মাসের ধারা ২৩ সময়সীমা ও ধারা ১৭ এর শর্তাবলি পরীক্ষা করুন।',
+    queryEn: 'Verify Section 23 4-month presentation window and compulsory registration for this deed.',
+    queryBn: 'এই দলিলের ৪ মাসের রেজিস্ট্রেশন সময়সীমা ও ধারা ১৭ এর শর্তাবলি পরীক্ষা করুন।',
   },
   {
     name: 'RS_Khatian_Ledger_104.png',
@@ -168,9 +168,19 @@ function loadUserCachedSessions(userId?: string): { sessions: ChatSession[]; act
 
 export default function ChatPage() {
   const router = useRouter();
-  const { lang, setLang } = useLang();
-  const { user } = useAuth();
+  const { lang } = useLang();
+  const { user, refreshSession, requestTrial } = useAuth();
   const [signInModalOpen, setSignInModalOpen] = useState(false);
+  const [trialReasonInput, setTrialReasonInput] = useState('');
+  const [trialRequesting, setTrialRequesting] = useState(false);
+  const [trialConfirmOpen, setTrialConfirmOpen] = useState(false);
+  const [deleteChatTargetId, setDeleteChatTargetId] = useState<string | null>(null);
+  const [deletingChat, setDeletingChat] = useState(false);
+  const [trialFeedback, setTrialFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const isUnlimitedUser = !user || user.role === 'admin' || user.plan === 'pro';
+  const canSendMessages =
+    !user || isUnlimitedUser || (user.trialStatus === 'approved' && user.remainingMessages > 0);
 
   // Auth & Session States
   const currentUserId = user?.id ?? null;
@@ -215,7 +225,7 @@ export default function ChatPage() {
       }
 
       const urlParams = new URLSearchParams(window.location.search);
-      const urlParamId = urlParams.get('id');
+      const urlParamId = urlParams.get('chatId') || urlParams.get('id');
 
       // 1. Fetch live sessions from backend server
       try {
@@ -423,7 +433,8 @@ export default function ChatPage() {
     if (!chatScrollContainerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = chatScrollContainerRef.current;
     const distanceToBottom = scrollHeight - scrollTop - clientHeight;
-    setShowScrollBottom(distanceToBottom > 240);
+    // Only show scroll-to-bottom if there is actual message history and user is scrolled up
+    setShowScrollBottom(messages.length > 0 && distanceToBottom > 240);
   };
 
   // Auto-grow textarea (1 to 6 lines)
@@ -536,7 +547,14 @@ export default function ChatPage() {
     }
   };
 
-  const handleDeleteSession = async (id: string) => {
+  const handleDeleteSession = (id: string) => {
+    setDeleteChatTargetId(id);
+  };
+
+  const executeDeleteSession = async () => {
+    if (!deleteChatTargetId) return;
+    const id = deleteChatTargetId;
+    setDeletingChat(true);
     if (user) {
       try {
         await serverApi.chats.delete(id);
@@ -553,6 +571,8 @@ export default function ChatPage() {
     } else {
       setActiveSessionId('');
     }
+    setDeletingChat(false);
+    setDeleteChatTargetId(null);
   };
 
   // ── 4. DATE GROUPING FOR CONVERSATION LIST (Today, Yesterday, Earlier) ──
@@ -663,13 +683,13 @@ export default function ChatPage() {
     [inputText, lang]
   );
 
-  // ── 5. FILE ATTACHMENTS (MAX 3, 15MB EACH) ────────────────────
+  // ── 5. FILE ATTACHMENTS (MAX 3, 5MB EACH) ────────────────────
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setAttachmentError(null);
 
     const maxFiles = 3;
-    const maxSize = 15 * 1024 * 1024; // 15 MB
+    const maxSize = 5 * 1024 * 1024;
 
     if (attachments.length + files.length > maxFiles) {
       setAttachmentError(`Maximum ${maxFiles} documents allowed per message.`);
@@ -677,16 +697,16 @@ export default function ChatPage() {
     }
 
     Array.from(files).forEach((file) => {
-      const isImg = file.type.startsWith('image/');
-      const isPdf = file.type === 'application/pdf' || file.name.endsWith('.pdf');
+      const isImg = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+      const isPdf = file.type === 'application/pdf';
 
       if (!isImg && !isPdf) {
-        setAttachmentError(`"${file.name}" is not a valid format. Only PDF, JPG, and PNG are supported.`);
+        setAttachmentError(`"${file.name}" is not a valid format. Only PDF, JPG, PNG, and WebP are supported.`);
         return;
       }
 
       if (file.size > maxSize) {
-        setAttachmentError(`"${file.name}" exceeds 15 MB size limit.`);
+        setAttachmentError(`"${file.name}" exceeds 5 MB size limit.`);
         return;
       }
 
@@ -810,7 +830,42 @@ export default function ChatPage() {
   };
 
   // ── 6. THINKING PIPELINE & STREAMING LOGIC ────────────────────
+  const handleRequestTrial = async () => {
+    const trimmed = trialReasonInput.trim();
+    if (trimmed.length < 10) {
+      setTrialFeedback({
+        type: 'error',
+        text: 'Please enter a reason of at least 10 characters explaining how you plan to use Nothi AI.',
+      });
+      return;
+    }
+    setTrialRequesting(true);
+    setTrialFeedback(null);
+    try {
+      const res = await requestTrial(trimmed);
+      setTrialReasonInput('');
+      setTrialFeedback({ type: 'success', text: res.message || 'Free trial request submitted.' });
+    } catch (err: unknown) {
+      setTrialFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not submit free trial request.',
+      });
+    } finally {
+      setTrialRequesting(false);
+    }
+  };
+
   const handleSendMessage = async (textToSend?: string) => {
+    if (user && !canSendMessages) {
+      setAttachmentError(
+        user.trialStatus === 'pending'
+          ? 'Free Trial Request Pending Admin Approval.'
+          : user.trialStatus === 'approved' && user.remainingMessages <= 0
+          ? 'Trial Messages Exhausted — Contact Admin or Upgrade Plan.'
+          : 'Request a free trial or plan upgrade to send messages.'
+      );
+      return;
+    }
     const content = (textToSend !== undefined ? textToSend : inputText).trim();
     if (!content && attachments.length === 0) return;
     if (isStreaming || isThinking) return;
@@ -894,7 +949,9 @@ export default function ChatPage() {
               att.extractedText = serverPages.map((p) => p.text).join('\n\n');
             }
           } catch (uploadErr) {
-            console.warn('Backend document upload notice:', uploadErr);
+            setAttachmentError(uploadErr instanceof Error ? uploadErr.message : 'Could not upload the document.');
+            setLogoState('error');
+            return;
           }
         }
       }
@@ -928,39 +985,54 @@ export default function ChatPage() {
     if (user && (askMode === 'legal' || askMode === 'document') && targetSessionId) {
       try {
         const updatedChat = await serverApi.chats.sendMessage(targetSessionId, content, askMode);
-        const serverMessages = updatedChat.messages || [];
-        const lastMsg = serverMessages[serverMessages.length - 1];
+        if (updatedChat.outOfScope) {
+          accumulatedText =
+            lang === 'bn'
+              ? 'আমি বাংলাদেশের সম্পত্তি ও ভূমি আইন (যেমন দলিল নিবন্ধন, খতিয়ান, নামজারি, অগ্রক্রয় ও সম্পত্তি হস্তান্তর) সম্পর্কিত প্রশ্নে সহায়তা করি। অনুগ্রহ করে এ বিষয়ে একটি প্রশ্ন করুন বা একটি দলিল/খতিয়ান সংযুক্ত করুন।'
+              : 'I can help with Bangladeshi property and land law questions—such as deed registration, mutation, khatian records, preemption, and property transfers. Please ask a property law question or attach a deed or khatian to review.';
+          setIsThinking(false);
+          setLogoState('answered');
+        } else {
+          const serverMessages = updatedChat.messages || [];
+          const lastMsg = serverMessages[serverMessages.length - 1];
 
-        accumulatedText = lastMsg?.content || 'I could not find an answer in the legal sources.';
-        responseCitations = (lastMsg?.citations || []).map((c: { id?: string | number; section?: string; lawTitle?: string; label?: string; officialUrl?: string }) => ({
-          id: String(c.id || c.section || 'statute'),
-          act: c.lawTitle || c.label || 'The Transfer of Property Act, 1882',
-          section: c.section ? (String(c.section).startsWith('s.') ? String(c.section) : `s. ${c.section}`) : (c.label || ''),
-          officialUrl: c.officialUrl,
-          label: c.label,
-        }));
+          accumulatedText = lastMsg?.content || 'I could not find an answer in the legal sources.';
+          responseCitations = (lastMsg?.citations || []).map((c: { id?: string | number; section?: string; lawTitle?: string; label?: string; officialUrl?: string }) => ({
+            id: String(c.id || c.section || 'statute'),
+            act: c.lawTitle || c.label || 'The Transfer of Property Act, 1882',
+            section: c.section ? (String(c.section).startsWith('s.') ? String(c.section) : `s. ${c.section}`) : (c.label || ''),
+            officialUrl: c.officialUrl,
+            label: c.label,
+          }));
 
-        setIsThinking(false);
-        setIsStreaming(true);
-        setStreamingText('');
+          setIsThinking(false);
+          setIsStreaming(true);
+          setStreamingText('');
 
-        const words = accumulatedText.split(' ');
-        let currentStreaming = '';
-        for (let i = 0; i < words.length; i++) {
-          if (abortControllerRef.current) break;
-          currentStreaming += (i === 0 ? '' : ' ') + words[i];
-          setStreamingText(currentStreaming);
-          if (i % 2 === 0) await new Promise((r) => setTimeout(r, 12));
+          const words = accumulatedText.split(' ');
+          let currentStreaming = '';
+          for (let i = 0; i < words.length; i++) {
+            if (abortControllerRef.current) break;
+            currentStreaming += (i === 0 ? '' : ' ') + words[i];
+            setStreamingText(currentStreaming);
+            if (i % 2 === 0) await new Promise((r) => setTimeout(r, 12));
+          }
+
+          setLogoState('answered');
+          refreshQuota();
+          refreshSession().catch(() => {});
         }
-
-        setLogoState('answered');
-        refreshQuota();
       } catch (err: unknown) {
         console.error('Error in serverApi.chats.sendMessage:', err);
+        setIsThinking(false);
         setIsErrorState(true);
         setLogoState('error');
         setAttachmentError(err instanceof Error ? err.message : 'The chat request could not be completed. Try again.');
+        if ((err as { code?: string })?.code === 'TRIAL_REQUIRED') {
+          refreshSession().catch(() => {});
+        }
       } finally {
+        setIsThinking(false);
         setIsStreaming(false);
       }
     } else {
@@ -979,6 +1051,10 @@ export default function ChatPage() {
           }
         );
 
+        if (!response.content) {
+          setLogoState('idle');
+          return;
+        }
         responseCitations = response.citations;
 
         if (response.citations.length === 0 && response.content.includes('cannot find this specific')) {
@@ -1032,7 +1108,10 @@ export default function ChatPage() {
         serverApi.chats
           .update(targetSessionId, {
             title: newTitle,
-            messages: finalizedMessages as unknown as ServerChatMessage[],
+            messages: finalizedMessages.map((message) => ({
+              ...message,
+              attachments: message.attachments?.map(({ id, name, type, size }) => ({ id, name, type, size })),
+            })) as unknown as ServerChatMessage[],
             updatedAt: currentNow,
           })
           .catch((err) => console.warn('Could not sync chat messages to server:', err));
@@ -1124,7 +1203,7 @@ export default function ChatPage() {
 
   return (
     <div
-      className="flex flex-col h-[100dvh] bg-[#F6F1E7] text-ink overflow-hidden select-none font-sans"
+      className="flex flex-col h-[100dvh] bg-paper text-ink overflow-hidden select-none font-sans"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -1139,148 +1218,17 @@ export default function ChatPage() {
           </div>
           <h3 className="font-heading text-2xl font-bold">Drop property documents here</h3>
           <p className="text-sm font-sans text-paper/80 mt-1">
-            Accepts Saf Kabala deed scans, Khatian ledgers, and NID cards (PDF, JPG, PNG up to 15 MB)
+            Accepts Saf Kabala deed scans, Khatian ledgers, and NID cards (PDF, JPG, PNG, or WebP up to 5 MB)
           </p>
         </div>
       )}
 
-      {/* ── 1. SINGLE AUTHORITATIVE HEADER (NO SECOND LOGO / TOGGLE) ── */}
-      <header className="h-[60px] md:h-[64px] border-b border-border/80 bg-[#FAF7F2] px-4 sm:px-6 flex items-center justify-between shrink-0 z-30">
-        {/* Left: Sidebar Toggle + Nothi AI Logo & Wordmark */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 rounded-xs border border-border/70 text-ink hover:bg-paper-dark transition-colors cursor-pointer"
-            title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
-            aria-label="Toggle conversation sidebar"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-
-          <Link href="/" className="no-underline flex items-center gap-2.5 group" aria-label="Nothi AI Home">
-            <AnimatedLogo state={logoState} size={26} />
-            <span className="font-heading text-xl font-bold text-green-deep tracking-tight">
-              Nothi AI
-            </span>
-            <span className="font-bangla text-base text-ink-muted/80 ml-0.5">
-              নথি এআই
-            </span>
-            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-full bg-paper-dark border border-border/70 text-ink-muted">
-              v1.2
-            </span>
-          </Link>
-        </div>
-
-        <nav aria-label="Workspace navigation" className="hidden items-center gap-2 lg:flex">
-          <Link href={user?.role === 'admin' ? '/admin' : '/dashboard'} className="rounded-full px-3 py-2 text-xs font-medium text-ink-muted hover:bg-paper-dark hover:text-ink">
-            {user?.role === 'admin' ? 'Admin' : 'Dashboard'}
-          </Link>
-          <Link href="/audit" className="rounded-full px-3 py-2 text-xs font-medium text-ink-muted hover:bg-paper-dark hover:text-ink">Audit</Link>
-        </nav>
-
-        {/* Center: Verified source catalog link */}
-        <div className="hidden md:flex items-center">
-          <button
-            type="button"
-            onClick={() => setCorpusListOpen(true)}
-            className="inline-flex items-center gap-2 text-xs font-sans text-ink-muted hover:text-green-deep transition-colors cursor-pointer px-3 py-1.5 rounded-full hover:bg-paper-dark/60"
-            title="View verified legal source entries"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-green-deep" />
-            <span>{verifiedSourceCount} verified sources</span>
-          </button>
-        </div>
-
-        {/* Right Controls: Live Quota, Single EN / বাং Switch, Sign In/Profile, Back to site */}
-        <div className="flex items-center gap-2.5 sm:gap-3.5">
-          {/* Live Redis Daily Quota Badge */}
-          {mounted && user && quota && (
-            <div
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border/80 bg-paper-dark/60 text-xs font-mono text-ink shadow-2xs"
-              title={`Questions: ${quota.questionsUsed}/${quota.questionsLimit} used • Tokens: ${quota.tokensUsed.toLocaleString()}/${quota.tokensLimit.toLocaleString()} • Resets at ${new Date(quota.resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-              <span>{Math.max(0, quota.questionsLimit - quota.questionsUsed)} Qs left</span>
-            </div>
-          )}
-
-          {/* Quiet link for smaller screens */}
-          <button
-            type="button"
-            onClick={() => setCorpusListOpen(true)}
-            className="md:hidden text-xs font-sans text-ink-muted hover:text-green-deep transition-colors cursor-pointer"
-            title="View verified legal sources"
-          >
-            {verifiedSourceCount} sources
-          </button>
-
-          {/* Single Header EN / বাং Language Toggle */}
-          <div
-            role="radiogroup"
-            aria-label="Select interface language"
-            className="inline-flex p-0.5 rounded-full border border-border/80 bg-paper-dark/60"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={lang === 'en'}
-              onClick={() => setLang('en')}
-              className={`px-2.5 py-0.5 rounded-full text-xs font-sans transition-all cursor-pointer ${lang === 'en'
-                ? 'bg-green-deep text-paper font-semibold shadow-2xs'
-                : 'text-ink-muted hover:text-ink'
-                }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={lang === 'bn'}
-              onClick={() => setLang('bn')}
-              className={`px-2.5 py-0.5 rounded-full text-xs font-bangla transition-all cursor-pointer ${lang === 'bn'
-                ? 'bg-green-deep text-paper font-semibold shadow-2xs'
-                : 'text-ink-muted hover:text-ink'
-                }`}
-            >
-              বাং
-            </button>
-          </div>
-
-          {/* User Sign In / Profile Pill */}
-          {user ? (
-            <button
-              type="button"
-              onClick={() => setSignInModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border/80 bg-paper hover:bg-paper-dark text-xs font-sans text-ink shadow-2xs hover:border-brass/70 transition-all cursor-pointer"
-              title={`Signed in as ${user.name}`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-              <span className="max-w-[80px] sm:max-w-[120px] truncate">{user.name.replace('Advocate ', 'Adv. ')}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSignInModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border/80 bg-paper hover:bg-paper-dark text-xs font-sans text-ink hover:text-green-deep transition-all cursor-pointer shadow-2xs"
-              title="Sign in with your email"
-            >
-              <span>{lang === 'bn' ? 'সাইন ইন' : 'Sign in'}</span>
-            </button>
-          )}
-
-          {/* Back to Site Link */}
-          <Link
-            href="/"
-            className="text-xs font-sans text-ink-muted hover:text-green-deep px-2 py-1 transition-colors"
-            title="Return to Nothi AI landing page"
-          >
-            {lang === 'bn' ? 'মূল সাইট' : 'Back to site'}
-          </Link>
-        </div>
-      </header>
+      {/* ── 1. SINGLE UNIFIED TOP NAVBAR ── */}
+      <AppNavbar
+        onToggleLeftDrawer={() => setSidebarOpen(!sidebarOpen)}
+        leftDrawerOpen={sidebarOpen}
+        leftDrawerLabel="Toggle conversation sidebar"
+      />
 
       {/* ── 2. WORKSPACE BODY: SIDEBAR + CONVERSATION COLUMN ── */}
       <div className="flex-1 flex overflow-hidden relative">
@@ -1294,7 +1242,7 @@ export default function ChatPage() {
 
         {/* ── 2A. LEFT SIDEBAR (COLLAPSIBLE 280PX, SLIDE-OVER ON MOBILE) ── */}
         <aside
-          className={`fixed md:static inset-y-0 left-0 z-40 w-[280px] bg-[#FAF7F2] border-r border-border/80 flex flex-col justify-between transition-transform duration-200 ease-in-out shadow-lg md:shadow-none shrink-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:-ml-[280px]'
+          className={`fixed md:static inset-y-0 left-0 z-40 w-[280px] bg-paper-light border-r border-border/80 flex flex-col justify-between transition-transform duration-200 ease-in-out shadow-lg md:shadow-none shrink-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:-ml-[280px]'
             }`}
           style={{ top: '60px', height: 'calc(100dvh - 60px)' }}
         >
@@ -1354,24 +1302,6 @@ export default function ChatPage() {
                 ))
               )}
             </div>
-
-            {/* Sidebar Safe Footer: One disclaimer text link only (laws_corpus.json) */}
-            <div className="p-4 border-t border-border/80 text-center pb-8 safe-bottom">
-              <div className="mb-3 flex justify-center gap-3 text-xs font-semibold">
-                <Link href={user?.role === 'admin' ? '/admin' : '/dashboard'} className="text-green-deep hover:underline">
-                  {user?.role === 'admin' ? 'Admin' : 'Dashboard'}
-                </Link>
-                <Link href="/audit" className="text-green-deep hover:underline">Audit</Link>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCorpusListOpen(true)}
-                className="text-xs font-mono text-ink-muted hover:text-green-deep transition-colors cursor-pointer"
-                title="View verified statutory corpus"
-              >
-                laws_corpus.json
-              </button>
-            </div>
           </div>
         </aside>
 
@@ -1379,23 +1309,31 @@ export default function ChatPage() {
         <main
           ref={chatScrollContainerRef}
           onScroll={handleScroll}
-          className="flex-1 flex flex-col h-full overflow-y-auto relative bg-[#F6F1E7]"
+          className="flex-1 flex flex-col h-full overflow-y-auto relative bg-paper"
           role="log"
           aria-live="polite"
         >
+          {mounted && user?.role === 'admin' && (
+            <div className="bg-[#181c20] text-[#f5f0e8] px-4 py-1.5 text-xs font-sans flex items-center justify-between border-b border-[#2b3238] shrink-0">
+              <span>Admin Test Mode — isolated from user chats</span>
+              <Link href="/admin" className="text-[#d4b483] font-semibold hover:underline">
+                Back to Admin →
+              </Link>
+            </div>
+          )}
           <div className="flex-1 flex flex-col justify-between max-w-[760px] mx-auto w-full px-4 sm:px-6 py-6 sm:py-8">
             {/* ── EMPTY STATE (CLERK'S READING ROOM) ── */}
             {messages.length === 0 && !isThinking && !isStreaming ? (
               <div className="my-auto py-8 sm:py-14 space-y-7 animate-in fade-in duration-300">
                 {/* Greeting & Verification Subtitle */}
                 <div className="space-y-3">
-                  <h1 className="font-heading text-3xl sm:text-4xl lg:text-[42px] font-normal text-ink tracking-tight leading-tight">
+                  <h1 className="font-heading text-2xl sm:text-4xl lg:text-[42px] font-normal text-ink tracking-tight leading-tight">
                     {lang === 'bn' ? 'কী আইনি তথ্য যাচাই করতে চান?' : 'What would you like to check?'}
                   </h1>
                   <p className="font-sans text-base text-ink-muted leading-relaxed">
                     {lang === 'bn'
                       ? 'উত্তর কেবল বাংলাদেশ ভূমি আইনের ২৮টি যাচাইকৃত ধারার ভিত্তিতে দেওয়া হয়।'
-                      : `Answers use currently verified Bangladeshi property-law sources (${verifiedSourceCount} sections).`}
+                      : 'Answers come only from 28 verified sections of Bangladeshi property law.'}
                   </p>
                 </div>
 
@@ -1731,49 +1669,52 @@ export default function ChatPage() {
               </div>
             )}
 
-            {/* Jump to Latest Floating Pill */}
-            {showScrollBottom && (
+            {/* Jump to Latest Floating Pill (Centered cleanly above input bar, only with messages) */}
+            {messages.length > 0 && showScrollBottom && (
               <button
                 type="button"
                 onClick={() => scrollToBottom()}
-                className="fixed bottom-24 right-6 sm:right-12 z-20 px-3 py-1.5 rounded-full bg-paper border border-border/80 text-ink text-xs font-sans shadow-md hover:bg-paper-dark transition-all cursor-pointer flex items-center gap-1.5"
+                className="fixed bottom-36 sm:bottom-40 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full bg-paper border border-border/90 text-ink text-xs font-sans shadow-lg hover:bg-paper-dark transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap animate-in fade-in duration-150"
               >
                 <span>↓</span>
-                <span>Jump to latest</span>
+                <span>{lang === 'bn' ? 'সর্বশেষ বার্তায় যান' : 'Jump to latest'}</span>
               </button>
             )}
 
             {/* ── 3. DOCKED BOTTOM INPUT BAR (FLOATING ROUNDED CONTAINER 20PX, LAYERED SHADOW) ── */}
-            <div className="pt-4 sticky bottom-0 bg-[#F6F1E7]/95 backdrop-blur-md pb-4 z-10">
-              <div className="rounded-[20px] bg-paper border border-border shadow-[0_4px_20px_-2px_rgba(27,67,50,0.06),0_2px_6px_-1px_rgba(0,0,0,0.04)] focus-within:border-brass/80 focus-within:ring-2 focus-within:ring-brass/25 transition-all duration-200 p-3 space-y-2">
+            <div className="pt-2 sm:pt-4 sticky bottom-0 bg-paper/95 backdrop-blur-md pb-3 sm:pb-5 z-10">
+              <div className="rounded-[20px] bg-paper border border-border shadow-[0_4px_20px_-2px_rgba(27,67,50,0.06),0_2px_6px_-1px_rgba(0,0,0,0.04)] focus-within:border-brass/80 focus-within:ring-2 focus-within:ring-brass/25 transition-all duration-200 p-2.5 sm:p-3 space-y-2">
                 {/* Ask Mode Switcher: Legal Search (Qdrant) vs Document Q&A vs Statutory Vetting */}
-                <div className="flex items-center justify-between pb-1.5 border-b border-border/50">
+                <div className="flex items-center justify-between pb-1.5 border-b border-border/50 gap-2">
                   <div
                     role="radiogroup"
                     aria-label="Select ask mode"
-                    className="inline-flex p-0.5 rounded-full border border-border/80 bg-paper-dark/60 text-xs"
+                    className="w-full sm:w-auto inline-flex p-0.5 rounded-full border border-border/80 bg-paper-dark/60 text-xs overflow-x-auto no-scrollbar"
                   >
                     <button
                       type="button"
                       role="radio"
                       aria-checked={askMode === 'legal'}
                       onClick={() => setAskMode('legal')}
-                      className={`px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap text-[11px] sm:text-xs shrink-0 ${
                         askMode === 'legal'
                           ? 'bg-green-deep text-paper font-semibold shadow-2xs'
                           : 'text-ink-muted hover:text-ink'
                       }`}
-                      title="Qdrant Cloud vector search with lawyer-style reasoning on Section 17A and Bangladesh property laws"
+                      title="Search the Property Law Database with legal reasoning on Section 17A and Bangladesh property laws"
                     >
                       <span className="text-[11px]">⚖️</span>
-                      <span>{lang === 'bn' ? 'আইনি সার্চ' : 'Legal Search'}</span>
+                      <span>
+                        <span className="inline sm:hidden">{lang === 'bn' ? 'আইনি' : 'Legal'}</span>
+                        <span className="hidden sm:inline">{lang === 'bn' ? 'আইনি সার্চ' : 'Legal Search'}</span>
+                      </span>
                     </button>
                     <button
                       type="button"
                       role="radio"
                       aria-checked={askMode === 'document'}
                       onClick={() => setAskMode('document')}
-                      className={`px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap text-[11px] sm:text-xs shrink-0 ${
                         askMode === 'document'
                           ? 'bg-green-deep text-paper font-semibold shadow-2xs'
                           : 'text-ink-muted hover:text-ink'
@@ -1781,14 +1722,17 @@ export default function ChatPage() {
                       title="Direct question answering grounded strictly in your attached files (PDF or photo)"
                     >
                       <span className="text-[11px]">📄</span>
-                      <span>{lang === 'bn' ? 'নথি প্রশ্নোত্তর' : 'Document Q&A'}</span>
+                      <span>
+                        <span className="inline sm:hidden">{lang === 'bn' ? 'নথি' : 'Doc Q&A'}</span>
+                        <span className="hidden sm:inline">{lang === 'bn' ? 'নথি প্রশ্নোত্তর' : 'Document Q&A'}</span>
+                      </span>
                     </button>
                     <button
                       type="button"
                       role="radio"
                       aria-checked={askMode === 'statutory'}
                       onClick={() => setAskMode('statutory')}
-                      className={`px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap text-[11px] sm:text-xs shrink-0 ${
                         askMode === 'statutory'
                           ? 'bg-green-deep text-paper font-semibold shadow-2xs'
                           : 'text-ink-muted hover:text-ink'
@@ -1796,12 +1740,15 @@ export default function ChatPage() {
                       title="Deterministic verification against 28 codified sections of Bangladesh laws"
                     >
                       <span className="text-[11px]">🏛️</span>
-                      <span>{lang === 'bn' ? 'বিধি নিরীক্ষা' : 'Statutory Vetting'}</span>
+                      <span>
+                        <span className="inline sm:hidden">{lang === 'bn' ? 'বিধি' : 'Statutory'}</span>
+                        <span className="hidden sm:inline">{lang === 'bn' ? 'বিধি নিরীক্ষা' : 'Statutory Vetting'}</span>
+                      </span>
                     </button>
                   </div>
 
                   <div className="hidden md:flex items-center gap-1.5 text-[11px] font-mono text-ink-muted">
-                    {askMode === 'legal' && <span className="text-emerald-700">Qdrant Cloud • Lawyer Reasoning</span>}
+                    {askMode === 'legal' && <span className="text-emerald-700">Property Law Database • Legal Reasoning</span>}
                     {askMode === 'document' && <span className="text-brass">Extracted Documents Context</span>}
                     {askMode === 'statutory' && <span>28 Codified Sections</span>}
                   </div>
@@ -1861,10 +1808,85 @@ export default function ChatPage() {
                   </div>
                 )}
 
+                {mounted && user && !canSendMessages && (
+                  <div className="mb-3 p-4 rounded-xl border border-brass/50 bg-brass/10 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <p className="text-xs sm:text-sm font-sans font-semibold text-ink">
+                          {user.trialStatus === 'pending'
+                            ? 'Pending Approval — Free Trial Request Submitted'
+                            : user.trialStatus === 'approved' && user.remainingMessages <= 0
+                            ? 'Trial Messages Exhausted — Contact Admin or Upgrade Plan'
+                            : 'View-Only Mode — Request Free Trial to Send Messages'}
+                        </p>
+                        <p className="text-xs font-sans text-ink-muted">
+                          {user.trialStatus === 'pending'
+                            ? 'You can browse your past sessions while an administrator reviews your request.'
+                            : user.trialStatus === 'approved' && user.remainingMessages <= 0
+                            ? 'You have used all granted messages. Request an upgrade or contact an administrator.'
+                            : 'You can browse your previous chat history. Tell us briefly how you plan to use Nothi AI to request a free trial.'}
+                        </p>
+                      </div>
+                      {user.trialStatus === 'approved' && user.remainingMessages <= 0 && (
+                        <Link
+                          href="/dashboard/pricing"
+                          className="px-4 py-2 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold min-h-[40px] inline-flex items-center shrink-0"
+                        >
+                          View Plans
+                        </Link>
+                      )}
+                    </div>
+
+                    {user.trialStatus === 'pending' && user.trialReason && (
+                      <div className="p-2.5 rounded-lg bg-paper border border-border/80 text-xs font-sans">
+                        <span className="font-semibold text-ink">Submitted reason: </span>
+                        <span className="text-ink-muted">{user.trialReason}</span>
+                      </div>
+                    )}
+
+                    {(user.trialStatus === 'none' || user.trialStatus === 'rejected') && (
+                      <div className="space-y-2">
+                        <label htmlFor="chat-trial-reason" className="block text-xs font-sans font-semibold text-ink">
+                          Reason for Free Trial <span className="text-ink-muted font-normal">(min 10 characters)</span>
+                        </label>
+                        <textarea
+                          id="chat-trial-reason"
+                          rows={2}
+                          maxLength={500}
+                          value={trialReasonInput}
+                          onChange={(e) => setTrialReasonInput(e.target.value)}
+                          placeholder="e.g., Reviewing Saf Kabala deeds and Khatian records for chamber practice..."
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-paper text-xs sm:text-sm font-sans text-ink placeholder:text-ink-muted/70 focus:outline-none focus:ring-2 focus:ring-green-deep/40"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono text-ink-muted">
+                            {trialReasonInput.trim().length}/500
+                          </span>
+                          <button
+                            type="button"
+                            disabled={trialRequesting || trialReasonInput.trim().length < 10}
+                            onClick={() => setTrialConfirmOpen(true)}
+                            className="px-4 py-2 rounded-lg bg-green-deep hover:bg-green-mid text-paper text-xs font-sans font-semibold cursor-pointer disabled:opacity-50 min-h-[40px]"
+                          >
+                            {trialRequesting ? 'Submitting...' : 'Submit Trial Request'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {trialFeedback && (
+                      <p className={`text-xs font-sans font-medium ${trialFeedback.type === 'success' ? 'text-green-deep' : 'text-vermillion'}`}>
+                        {trialFeedback.text}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Auto-growing Textarea (1 to 6 lines, 16px text) */}
                 <textarea
                   ref={textareaRef}
                   value={inputText}
+                  disabled={Boolean(mounted && user && !canSendMessages)}
                   onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
                     setInputText(e.target.value);
                     adjustTextarea();
@@ -1872,24 +1894,26 @@ export default function ChatPage() {
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
                   placeholder={
-                    lang === 'bn'
+                    mounted && user && !canSendMessages
+                      ? 'Chat sending is locked until your free trial or plan is approved...'
+                      : lang === 'bn'
                       ? 'দলিল বা সংবিধিবদ্ধ আইন সম্পর্কিত প্রশ্ন লিখুন (বা ছবি পেস্ট করুন)...'
                       : 'Ask about a Bangladeshi property document (or paste an image)...'
                   }
                   rows={1}
                   maxLength={1000}
-                  className="w-full bg-transparent resize-none outline-hidden font-sans text-base text-ink placeholder:text-ink-muted/70 leading-relaxed max-h-40"
+                  className="w-full bg-transparent resize-none border-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 shadow-none font-sans text-base text-ink placeholder:text-ink-muted/70 leading-relaxed max-h-40 disabled:opacity-60 disabled:cursor-not-allowed"
                 />
 
                 {/* Controls: Paperclip, Sample Docs, Voice Input, Character Counter, Send/Stop */}
                 <div className="flex items-center justify-between pt-1">
                   <div className="flex items-center gap-1.5">
-                    {/* Hidden File Picker (PDF, JPG, PNG up to 15MB, max 3) */}
+                    {/* Hidden File Picker (PDF, JPG, PNG, WebP up to 5 MB, max 3) */}
                     <input
                       ref={fileInputRef}
                       type="file"
                       multiple
-                      accept="image/jpeg,image/png,application/pdf"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
                       onChange={(e) => handleFiles(e.target.files)}
                       className="hidden"
                     />
@@ -1899,7 +1923,7 @@ export default function ChatPage() {
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       className="p-1.5 rounded-full text-ink-muted hover:text-green-deep hover:bg-paper-dark transition-colors cursor-pointer"
-                      title="Attach deed scan, khatian or NID (PDF, JPG, PNG up to 15MB)"
+                      title="Attach deed scan, khatian or NID (PDF, JPG, PNG, WebP up to 5 MB)"
                       aria-label="Attach file"
                     >
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1968,7 +1992,7 @@ export default function ChatPage() {
                       <button
                         type="button"
                         onClick={() => handleSendMessage()}
-                        disabled={!inputText.trim() && attachments.length === 0}
+                        disabled={(!inputText.trim() && attachments.length === 0) || Boolean(mounted && user && !canSendMessages)}
                         className="w-9 h-9 rounded-full bg-green-deep hover:bg-green-mid disabled:opacity-30 disabled:hover:bg-green-deep disabled:cursor-not-allowed text-paper flex items-center justify-center transition-all duration-150 active:scale-95 shadow-xs cursor-pointer shrink-0"
                         title={lang === 'bn' ? 'বার্তা পাঠান' : 'Send message'}
                         aria-label="Send message"
@@ -1984,36 +2008,41 @@ export default function ChatPage() {
               </div>
 
               {/* Contextual Mode Guidance Note */}
-              <p className="text-center text-[12px] font-sans text-ink-muted pt-2.5 leading-normal">
-                {askMode === 'legal' ? (
-                  <>
-                    <span className="text-green-deep font-semibold">Legal Search:</span>{' '}
-                    {lang === 'bn'
-                      ? 'আপনার প্রশ্নটি Qdrant Cloud (nothi-legal-official) এবং ওপেনরাউটারে অ্যাডভোকেট যুক্তিযুক্তকরণে পাঠানো হয়।'
-                      : 'Queries Qdrant Cloud (nothi-legal-official) and retrieves lawyer-grounded statutory analysis via OpenRouter.'}
-                    {attachments.length > 0 && (
-                      <span className="text-brass font-medium">
-                        {' '}{lang === 'bn' ? 'সংযুক্ত নথির তথ্যও কেস ফ্যাক্ট হিসেবে অন্তর্ভুক্ত হবে।' : 'Extracted attachment text is also analyzed as case facts.'}
-                      </span>
-                    )}
-                  </>
-                ) : askMode === 'document' ? (
-                  <>
-                    <span className="text-green-deep font-semibold">Document Q&A:</span>{' '}
-                    {lang === 'bn'
-                      ? 'উত্তর সরাসরি আপনার সংযুক্ত সাফ কবলা, খতিয়ান বা এনআইডি থেকে দেওয়া হবে।'
-                      : 'Answers are grounded strictly in your attached deed, khatian, or NID scans.'}
-                  </>
-                ) : (
-                  <>
-                    <span className="text-green-deep font-semibold">Statutory Vetting:</span>{' '}
-                    {lang === 'bn'
-                      ? '২৮টি সংবিধিবদ্ধ ধারা দ্বারা নিয়ন্ত্রিত।'
-                      : 'Deterministic verification against 28 codified sections of Bangladeshi property law.'}
-                  </>
-                )}
-                <span className="block text-[11px] opacity-75 mt-0.5">
-                  Nothi AI explains verified statutory sections. It does not replace a licensed advocate.
+              <p className="text-center text-[11px] sm:text-[12px] font-sans text-ink-muted/80 pt-2 leading-tight sm:leading-normal px-2">
+                <span className="hidden sm:inline">
+                  {askMode === 'legal' ? (
+                    <>
+                      <span className="text-green-deep font-semibold">Legal Search:</span>{' '}
+                      {lang === 'bn'
+                        ? 'আপনার প্রশ্নটি সম্পত্তি আইন ডাটাবেস ও আইনি বিশ্লেষণ ব্যবস্থায় পাঠানো হয়।'
+                        : 'Searches the Property Law Database for grounded legal analysis.'}
+                      {attachments.length > 0 && (
+                        <span className="text-brass font-medium">
+                          {' '}{lang === 'bn' ? 'সংযুক্ত নথির তথ্যও কেস ফ্যাক্ট হিসেবে অন্তর্ভুক্ত হবে।' : 'Extracted attachment text is also analyzed as case facts.'}
+                        </span>
+                      )}
+                    </>
+                  ) : askMode === 'document' ? (
+                    <>
+                      <span className="text-green-deep font-semibold">Document Q&A:</span>{' '}
+                      {lang === 'bn'
+                        ? 'উত্তর সরাসরি আপনার সংযুক্ত সাফ কবলা, খতিয়ান বা এনআইডি থেকে দেওয়া হবে।'
+                        : 'Answers are grounded strictly in your attached deed, khatian, or NID scans.'}
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-green-deep font-semibold">Statutory Vetting:</span>{' '}
+                      {lang === 'bn'
+                        ? '২৮টি সংবিধিবদ্ধ ধারা দ্বারা নিয়ন্ত্রিত।'
+                        : 'Deterministic verification against 28 codified sections of Bangladeshi property law.'}
+                    </>
+                  )}
+                  <br className="hidden sm:inline" />
+                </span>
+                <span className="opacity-75">
+                  {lang === 'bn'
+                    ? 'নথি এআই কেবল সংবিধিবদ্ধ ধারা ব্যাখ্যা করে • এটি লাইসেন্সপ্রাপ্ত আইনজীবীর বিকল্প নয়।'
+                    : 'Nothi AI explains verified statutory sections • Not legal advice.'}
                 </span>
               </p>
             </div>
@@ -2070,6 +2099,30 @@ export default function ChatPage() {
         onClose={() => setSignInModalOpen(false)}
       />
 
+      <ConfirmDialog
+        open={trialConfirmOpen}
+        title="Submit Free Trial Request?"
+        description="Are you sure you want to submit this free trial request for administrator approval?"
+        confirmLabel="Yes, Submit Request"
+        loading={trialRequesting}
+        onConfirm={async () => {
+          await handleRequestTrial();
+          setTrialConfirmOpen(false);
+        }}
+        onCancel={() => setTrialConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={!!deleteChatTargetId}
+        title="Delete Chat Session?"
+        description="Are you sure you want to permanently delete this chat session? This cannot be undone."
+        confirmLabel="Yes, Delete Chat"
+        destructive
+        loading={deletingChat}
+        onConfirm={() => void executeDeleteSession()}
+        onCancel={() => setDeleteChatTargetId(null)}
+      />
+
       {/* ── 8. ATTACHMENT EXTRACTED TEXT REVIEW MODAL ── */}
       {inspectingAttachment && (
         <div
@@ -2104,7 +2157,7 @@ export default function ChatPage() {
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-ink-muted">
-                Extracted via Node.js PDF.js / Tesseract OCR
+                Extracted via Document Scanning
               </span>
               <div className="flex items-center gap-2">
                 <button

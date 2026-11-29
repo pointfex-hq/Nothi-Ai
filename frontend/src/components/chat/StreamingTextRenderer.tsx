@@ -359,7 +359,7 @@ export const StreamingTextRenderer = React.memo(function StreamingTextRenderer({
             >
               ✓
             </span>
-            <div className={`flex-1 ${isChecked ? 'text-ink font-medium' : 'text-ink-muted'}`}>
+            <div className="flex-1 text-ink font-medium">
               {renderInlineContent(taskText, `task_${i}`, isStreaming, reducedMotion)}
             </div>
           </div>
@@ -380,15 +380,15 @@ export const StreamingTextRenderer = React.memo(function StreamingTextRenderer({
         elements.push(
           <div
             key={`list_${i}`}
-            className="flex items-start gap-2 pl-3 sm:pl-4 py-0.5 text-sm sm:text-base font-sans leading-relaxed"
+            className="flex items-start gap-2 pl-3 sm:pl-4 py-0.5 text-sm sm:text-base font-sans leading-relaxed text-ink"
           >
-            {isBullet && <span className="text-brass select-none shrink-0 mt-1 font-bold">•</span>}
+            {isBullet && <span className="text-green-deep select-none shrink-0 mt-1 font-bold">•</span>}
             {isNumbered && (
-              <span className="font-mono text-xs text-brass select-none shrink-0 mt-0.5 font-bold">
+              <span className="font-mono text-xs text-green-deep select-none shrink-0 mt-1 font-bold">
                 {trimmed.match(/^\d+\./)?.[0]}
               </span>
             )}
-            <div className="flex-1">
+            <div className="flex-1 text-ink">
               {renderInlineContent(itemContent, `li_${i}`, isStreaming, reducedMotion)}
             </div>
           </div>
@@ -403,7 +403,7 @@ export const StreamingTextRenderer = React.memo(function StreamingTextRenderer({
         elements.push(
           <blockquote
             key={`quote_${i}`}
-            className="border-l-3 border-brass bg-paper-dark/40 px-3.5 py-2 my-2 text-xs sm:text-sm italic text-ink-muted rounded-r-sm font-serif"
+            className="border-l-4 border-green-deep/70 bg-paper-light px-4 py-2.5 my-2.5 text-sm leading-relaxed text-ink rounded-r-lg font-serif shadow-2xs"
           >
             {renderInlineContent(quoteText, `quote_${i}`, isStreaming, reducedMotion)}
           </blockquote>

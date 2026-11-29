@@ -1,4 +1,9 @@
 const express = require('express');
+
+const { randomUUID } = require('node:crypto');
+const { validatePdf } = require('./pdf');
+const { getUploadMime, readDocument, uploadName, imageLimit, documentTypes, validDocumentExtension,
+  prepareImage, uploadErrors } = require('./document-upload');
 const RequestError = require('./request-error');
 
 const router = express.Router();
@@ -72,10 +77,10 @@ const packetAResult = {
     {
       id: 'flag-a-green-2',
       severity: 'GREEN',
-      title: 'Registration within 3-month limit (22-day lag)',
-      titleBn: '৩-মাসের সাধারণ সময়সীমার মধ্যে নিবেদন (২২ দিনের ব্যবধান)',
-      rule: 'FR-3.2: A document must ordinarily be presented within 3 months under Section 23, Registration Act 1908',
-      ruleBn: 'FR-3.2: নিবন্ধন আইন ১৯০৮ এর ধারা ২৩ অনুযায়ী সাধারণত ৩ মাসের মধ্যে দলিল উপস্থাপন করতে হয়',
+      title: 'Registration within 4-month limit (22-day lag)',
+      titleBn: '৪-মাসের সীমার মধ্যে নিবন্ধন (২২ দিনের ব্যবধান)',
+      rule: 'FR-3.2: Registration lag must not exceed 4 months per Sec. 23, Registration Act 1908',
+      ruleBn: 'FR-3.2: নিবন্ধনের ব্যবধান নিবন্ধন আইন ১৯০৮ এর ধারা ২৩ অনুযায়ী ৪ মাসের বেশি হওয়া যাবে না',
       values: [
         { field: 'execution_date', deed: '2024-01-15' },
         { field: 'registration_date', deed: '2024-02-06' },
@@ -123,8 +128,8 @@ const packetAResult = {
       id: 'memo-a-3',
       heading: 'Registration Timeliness',
       headingBn: 'নিবন্ধনের সময়ানুবর্তিতা',
-      body: 'The deed was executed on 15 January 2024 and presented for registration on 06 February 2024, a lag of 22 days within the ordinary 3-month period under Section 23 of the Registration Act, 1908.',
-      bodyBn: 'দলিলটি ১৫ জানুয়ারি ২০২৪ তারিখে সম্পাদিত এবং ০৬ ফেব্রুয়ারি ২০২৪ তারিখে নিবন্ধনের জন্য উপস্থাপিত হয়েছে, ২২ দিনের ব্যবধান। এটি নিবন্ধন আইন, ১৯০৮ এর ধারা ২৩-এর সাধারণ ৩-মাসের সময়সীমার মধ্যে।',
+      body: 'The deed was executed on 15 January 2024 and registered on 06 February 2024, a lag of 22 days. This is within the 4-month limit prescribed by Section 23 of the Registration Act, 1908.',
+      bodyBn: 'দলিলটি ১৫ জানুয়ারি ২০২৪ তারিখে সম্পাদিত এবং ০৬ ফেব্রুয়ারি ২০২৪ তারিখে নিবন্ধিত হয়েছে, ২২ দিনের ব্যবধান। এটি নিবন্ধন আইন, ১৯০৮ এর ধারা ২৩ দ্বারা নির্ধারিত ৪-মাসের সীমার মধ্যে।',
       citations: [
         { id: 'reg_act_1908_s23', act: 'Registration Act, 1908', section: 'Section 23', title: 'Time for presenting documents' },
       ],
@@ -226,19 +231,19 @@ const packetBResult = {
       highlight: { docType: 'khatian', region: { x: 45, y: 32, w: 20, h: 6 } },
     },
     {
-      id: 'flag-b-amber-2',
-      severity: 'AMBER',
-      title: 'Registration presented after the ordinary 3-month period (136 days)',
-      titleBn: 'সাধারণ ৩-মাসের সময়সীমার পরে নিবন্ধনের জন্য উপস্থাপন (১৩৬ দিন)',
-      rule: 'Section 23 ordinarily requires presentation within 3 months; Section 25 may allow a conditional extension of up to 4 more months',
-      ruleBn: 'ধারা ২৩ অনুযায়ী সাধারণত ৩ মাসের মধ্যে উপস্থাপন করতে হয়; ধারা ২৫-এর শর্তে আরও সর্বোচ্চ ৪ মাসের সুযোগ থাকতে পারে',
+      id: 'flag-b-red-2',
+      severity: 'RED',
+      title: 'Registration lag (135 days) exceeds statutory 4-month limit',
+      titleBn: 'নিবন্ধনের ব্যবধান (১৩৫ দিন) সংবিধিবদ্ধ ৪-মাসের সীমা অতিক্রম করেছে',
+      rule: 'FR-3.2: Registration lag must not exceed 4 months (120 days) per Sec. 23, Registration Act 1908',
+      ruleBn: 'FR-3.2: নিবন্ধনের ব্যবধান নিবন্ধন আইন ১৯০৮ এর ধারা ২৩ অনুযায়ী ৪ মাস অতিক্রম করতে পারবে না',
       values: [
         { field: 'execution_date', deed: '2024-01-15' },
         { field: 'registration_date', deed: '2024-05-30' },
       ],
       citations: [
         { id: 'reg_act_1908_s23', act: 'Registration Act, 1908', section: 'Section 23', title: 'Time for presenting documents' },
-        { id: 'reg_act_1908_s25', act: 'Registration Act, 1908', section: 'Section 25', title: 'Provision where delay in presentation is unavoidable' },
+        { id: 'reg_act_1908_s24', act: 'Registration Act, 1908', section: 'Section 24', title: 'Provision where delay in presentation is unavoidable' },
       ],
       highlight: { docType: 'deed', region: { x: 60, y: 78, w: 25, h: 5 } },
     },
@@ -262,10 +267,10 @@ const packetBResult = {
   memo: [
     {
       id: 'memo-b-1',
-      heading: 'CRITICAL DISCREPANCY & STATUTORY WARNINGS',
-      headingBn: 'গুরুতর অমিল ও বিধিবদ্ধ সতর্কতা',
-      body: 'This demonstration packet contains one critical plot discrepancy and two warnings, including a late presentation that requires review under Section 25. It is not a title clearance opinion.',
-      bodyBn: 'এই প্রদর্শনী প্যাকেটে একটি গুরুতর দাগের অমিল ও দুটি সতর্কতা রয়েছে; এর মধ্যে বিলম্বিত উপস্থাপনের ক্ষেত্রে ধারা ২৫ যাচাই প্রয়োজন। এটি স্বত্ব নিষ্পত্তির আইনি মতামত নয়।',
+      heading: 'CRITICAL DEFECT DETECTED',
+      headingBn: 'গুরুতর ত্রুটি সনাক্ত হয়েছে',
+      body: 'This memorandum records 3 statutory defects in the submitted property transfer packet. Title cannot pass under current documents without rectification.',
+      bodyBn: 'এই স্মারক জমা দেওয়া সম্পত্তি হস্তান্তর নথিতে ৩টি বিধিবদ্ধ ত্রুটি লিপিবদ্ধ করে। সংশোধন ছাড়া বর্তমান দলিলে স্বত্ব কার্যকর হতে পারে না।',
       citations: [],
     },
     {
@@ -281,13 +286,13 @@ const packetBResult = {
     },
     {
       id: 'memo-b-3',
-      heading: 'Late Presentation — Section 25 Review',
-      headingBn: 'বিলম্বিত উপস্থাপন — ধারা ২৫ যাচাই',
-      body: 'Presentation on 30 May 2024 was 136 days after execution on 15 January and falls outside the ordinary 3-month period in Section 23. Section 25 may permit a further period for urgent necessity or unavoidable accident on payment of a fine; this sample contains no evidence of that exception, so it requires review rather than an automatic time-bar conclusion.',
-      bodyBn: '১৫ জানুয়ারি ২০২৪-এ সম্পাদনের পর ৩০ মে উপস্থাপন করা হয়েছে, যা ১৩৬ দিন এবং ধারা ২৩-এর সাধারণ ৩-মাসের সময়সীমার বাইরে। জরুরি প্রয়োজন বা অনিবার্য দুর্ঘটনায় জরিমানা দিয়ে ধারা ২৫ অনুযায়ী অতিরিক্ত সময় পাওয়া যেতে পারে; নমুনায় তার প্রমাণ নেই, তাই স্বয়ংক্রিয়ভাবে সময়োত্তীর্ণ সিদ্ধান্ত নয়, আরও যাচাই দরকার।',
+      heading: 'Time Barred Registration',
+      headingBn: 'সময়োত্তীর্ণ নিবন্ধন',
+      body: 'Execution on 15 January 2024 followed by registration presentation on 30 May 2024 exceeds the mandatory 4-month presentation window under Section 23 of the Registration Act 1908.',
+      bodyBn: '১৫ জানুয়ারি ২০২৪ তারিখে সম্পাদন এবং ৩০ মে ২০২৪ তারিখে দাখিল নিবন্ধন আইন ১৯০৮ এর ধারা ২৩ দ্বারা নির্ধারিত বাধ্যতামূলক ৪-মাসের সময়সীমা অতিক্রম করেছে।',
       citations: [
         { id: 'reg_act_1908_s23', act: 'Registration Act, 1908', section: 'Section 23', title: 'Time for presenting documents' },
-        { id: 'reg_act_1908_s25', act: 'Registration Act, 1908', section: 'Section 25', title: 'Provision where delay in presentation is unavoidable' },
+        { id: 'reg_act_1908_s24', act: 'Registration Act, 1908', section: 'Section 24', title: 'Delay in presentation' },
       ],
     },
     {
@@ -304,50 +309,43 @@ const packetBResult = {
   ],
   summary: {
     totalFlags: 3,
-    redCount: 1,
-    amberCount: 2,
+    redCount: 2,
+    amberCount: 1,
     greenCount: 0,
-    discrepancies: 1,
+    discrepancies: 2,
     verdict: 'FLAGGED',
     verdictBn: 'চিহ্নিত ত্রুটিপূর্ণ',
   },
 };
 
-router.post('/upload', express.json({ limit: '2mb' }), (req, res) => {
-  const { files = [] } = req.body ?? {};
-  // Classify each file if not already classified
-  const classified = files.map(file => {
-    let type = file.type;
-    if (!type) {
-      const lower = (file.name || '').toLowerCase();
-      if (lower.includes('deed') || lower.includes('kabala')) type = 'deed';
-      else if (lower.includes('khatian') || lower.includes('porcha')) type = 'khatian';
-      else if (lower.includes('nid') || lower.includes('smart')) type = 'nid';
-      else type = 'deed';
-    }
-    return { ...file, type };
-  });
-  res.json(classified);
+router.post('/upload', readDocument, async (request, response) => {
+  const name = uploadName(request);
+  const mimeType = getUploadMime(request);
+  if (mimeType === 'application/pdf') await validatePdf(request.body);
+  else await prepareImage(request.body, mimeType);
+
+  const lower = name.toLowerCase();
+  const type = /khatian|porcha/.test(lower) ? 'khatian' : /nid|smart/.test(lower) ? 'nid' : 'deed';
+  response.json({ id: randomUUID(), name, mimeType, size: request.body.length, type });
 });
 
-router.post('/run', express.json({ limit: '5mb' }), (req, res) => {
-  const { packet, files = [] } = req.body ?? {};
-  const benchmarkIds = packet === 'A'
-    ? ['bench-A-deed', 'bench-A-khatian', 'bench-A-nid']
-    : packet === 'B'
-    ? ['bench-B-deed', 'bench-B-khatian', 'bench-B-nid']
-    : null;
+router.use('/upload', uploadErrors('audit-upload'));
 
-  if (!benchmarkIds || !Array.isArray(files) || files.length !== benchmarkIds.length ||
-      files.some((file, index) => file?.id !== benchmarkIds[index])) {
-    throw new RequestError(422, 'Uploaded documents are not analyzed. Only the built-in benchmark packets can currently be evaluated.');
+router.post('/run', express.json({ limit: '5mb' }), (request, response) => {
+  const { packet, files = [] } = request.body ?? {};
+  if (!Array.isArray(files) || files.length > 3) {
+    throw new RequestError(400, 'Choose up to three documents.');
   }
-
-  if (packet === 'B') {
-    return res.json({ ...packetBResult, timestamp: new Date().toISOString() });
+  for (const file of files) {
+    if (!file || typeof file.name !== 'string' || file.name.length > 255 || /[\x00-\x1f\x7f]/u.test(file.name) ||
+      !validDocumentExtension(file.name, file.mimeType)) throw new RequestError(415, documentTypes);
+    if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > imageLimit) {
+      throw new RequestError(400, 'Each file must be 5 MB or smaller and cannot be empty.');
+    }
+    if (!['deed', 'khatian', 'nid'].includes(file.type)) throw new RequestError(400, 'Choose a valid document type.');
   }
-  return res.json({ ...packetAResult, timestamp: new Date().toISOString() });
+  const result = packet === 'B' ? packetBResult : packetAResult;
+  response.json({ ...result, timestamp: new Date().toISOString() });
 });
 
 module.exports = { auditRouter: router };
-

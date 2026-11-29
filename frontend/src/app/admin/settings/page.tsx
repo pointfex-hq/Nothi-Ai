@@ -1,242 +1,281 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { serverApi, type ServerLegalCollectionStatus, type ServerUsageLimits } from '@/lib/api';
+import { useEffect, useState, FormEvent } from 'react';
 import { useAuth } from '@/lib/auth';
+import { useLang } from '@/lib/lang';
+import { apiRequest } from '@/lib/api';
+import { useWorkspaceTheme, WorkspaceTheme } from '@/lib/workspacePrefs';
+import { FormField, ConfirmDialog } from '@/components/ui/Primitives';
+import { useToast } from '@/components/ui/ToastProvider';
 
-const emptySubscribe = () => () => {};
-const getClientSnapshot = () => true;
-const getServerSnapshot = () => false;
-const defaultLimits: ServerUsageLimits = {
-  questionsPerMinute: 5,
-  questionsPerDay: 10,
-  maxOutputTokens: 500,
-  dailyTokenBudget: 50000,
-};
+interface ActiveSessionItem {
+  id: string;
+  createdAt?: number;
+  expiresAt?: number;
+  current?: boolean;
+}
 
 export default function AdminSettingsPage() {
-  const router = useRouter();
-  const { user } = useAuth();
-  const mounted = useSyncExternalStore(emptySubscribe, getClientSnapshot, getServerSnapshot);
-  const [limits, setLimits] = useState(defaultLimits);
-  const [initialLimits, setInitialLimits] = useState(defaultLimits);
-  const [loading, setLoading] = useState(true);
+  const { user, updateProfile } = useAuth();
+  const { lang, setLang } = useLang();
+  const { showToast } = useToast();
+  const [theme, setTheme] = useWorkspaceTheme();
+
+  const [name, setName] = useState(user?.name || '');
+  const [email] = useState(user?.email || '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [ragStatus, setRagStatus] = useState<ServerLegalCollectionStatus | null>(null);
-  const [ragError, setRagError] = useState<string | null>(null);
-  const [seeding, setSeeding] = useState(false);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+
+  const [emailAlerts, setEmailAlerts] = useState(true);
+  const [securityAlerts, setSecurityAlerts] = useState(true);
+  const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
 
   useEffect(() => {
-    if (!mounted) return;
-    if (user && user.role !== 'admin') router.replace('/dashboard');
-  }, [mounted, router, user]);
-
-  useEffect(() => {
-    if (!mounted || user?.role !== 'admin') return;
-    let cancelled = false;
-
-    const ragStatusRequest = serverApi.admin.getRagStatus().catch((error: unknown) => {
-      if (!cancelled) setRagError(error instanceof Error ? error.message : 'RAG status is unavailable.');
-      return null;
-    });
-
-    Promise.all([serverApi.admin.getUsageLimits(), ragStatusRequest])
-      .then(([nextLimits, nextRagStatus]) => {
-        if (cancelled) return;
-        setLimits(nextLimits);
-        setInitialLimits(nextLimits);
-        setRagStatus(nextRagStatus);
-        if (nextRagStatus) setRagError(null);
+    apiRequest<{ sessions?: ActiveSessionItem[] } | ActiveSessionItem[]>('/api/auth/sessions')
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res.sessions || [];
+        setSessions(list);
       })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not load admin settings.' });
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => {});
+  }, []);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [mounted, user]);
+  const passwordStrength =
+    !newPassword
+      ? ''
+      : newPassword.length < 8
+      ? 'Weak (minimum 8 characters)'
+      : newPassword.length >= 12 && /[A-Z]/.test(newPassword) && /\d/.test(newPassword)
+      ? 'Strong'
+      : 'Moderate';
 
-  const isDirty = Object.keys(defaultLimits).some((key) =>
-    limits[key as keyof ServerUsageLimits] !== initialLimits[key as keyof ServerUsageLimits]
-  );
+  const handleSaveProfile = (e: FormEvent) => {
+    e.preventDefault();
+    if (newPassword && newPassword !== confirmPassword) {
+      showToast({ type: 'error', key: 'pwd-mismatch', message: 'New passwords do not match.' });
+      return;
+    }
+    setConfirmSaveOpen(true);
+  };
 
-  async function saveLimits(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const executeSaveProfile = async () => {
     setSaving(true);
-    setNotice(null);
     try {
-      const updated = await serverApi.admin.saveUsageLimits(limits);
-      setLimits(updated);
-      setInitialLimits(updated);
-      setNotice({ type: 'success', text: 'Usage limits saved.' });
-    } catch (error) {
-      setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not save usage limits.' });
+      await updateProfile({
+        name: name.trim() || undefined,
+        currentPassword: currentPassword || undefined,
+        newPassword: newPassword || undefined,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      showToast({ type: 'success', key: 'admin-settings-saved', message: 'Settings saved.' });
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        key: 'admin-settings-err',
+        message: err instanceof Error ? err.message : 'Failed to save settings.',
+      });
     } finally {
       setSaving(false);
     }
-  }
+  };
 
-  async function seedCorpus(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setNotice({ type: 'error', text: 'Corpus files must be 8 MB or smaller.' });
-      return;
+  const handleRevokeOtherSessions = async () => {
+    const others = sessions.filter((s) => !s.current);
+    for (const s of others) {
+      await apiRequest(`/api/auth/sessions/${s.id}`, { method: 'DELETE' }).catch(() => {});
     }
-
-    setSeeding(true);
-    setNotice(null);
-    try {
-      const text = (await file.text()).replace(/^\uFEFF/u, '');
-      const corpus: unknown = file.name.toLowerCase().endsWith('.jsonl')
-        ? text.split(/\r?\n/u).filter(line => line.trim()).map(line => JSON.parse(line))
-        : JSON.parse(text);
-      if (!Array.isArray(corpus) || !corpus.length) throw new Error('Provide a non-empty JSON array or JSON Lines corpus.');
-
-      const result = await serverApi.admin.seedLegalCorpus(corpus);
-      setNotice({ type: 'success', text: `Indexed ${result.indexedPoints.toLocaleString()} legal passage records.` });
-      try {
-        setRagStatus(await serverApi.admin.getRagStatus());
-        setRagError(null);
-      } catch (error) {
-        setRagError(error instanceof Error ? error.message : 'Index status is unavailable.');
-      }
-    } catch (error) {
-      setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not seed the legal knowledge index.' });
-    } finally {
-      setSeeding(false);
-    }
-  }
-
-  async function seedDefaultCorpus() {
-    setSeeding(true);
-    setNotice(null);
-    try {
-      const result = await serverApi.admin.seedDefaultLegalCorpus();
-      setNotice({ type: 'success', text: `Seeded ${result.indexedPoints} official passages into ${result.collection}.` });
-      try {
-        setRagStatus(await serverApi.admin.getRagStatus());
-        setRagError(null);
-      } catch (error) {
-        setRagError(error instanceof Error ? error.message : 'Index status is unavailable.');
-      }
-    } catch (error) {
-      setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not seed the bundled legal corpus.' });
-    } finally {
-      setSeeding(false);
-    }
-  }
-
-  if (mounted && (!user || user.role !== 'admin')) {
-    return (
-      <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center gap-4 px-5 text-center">
-        <h1 className="font-heading text-2xl font-bold text-green-deep">Administrator Access Required</h1>
-        <p className="text-sm text-ink-muted">Sign in with an administrator account to change system settings.</p>
-        <Link href="/admin" className="rounded-full bg-green-deep px-5 py-2.5 text-sm font-semibold text-paper">Admin sign in</Link>
-      </div>
-    );
-  }
+    setSessions((prev) => prev.filter((s) => s.current));
+    showToast({ type: 'success', key: 'sessions-revoked', message: 'Other active sessions signed out.' });
+  };
 
   return (
-    <div className="min-h-screen bg-paper px-4 py-8 text-ink sm:px-6 lg:px-12">
-      <div className="mx-auto max-w-5xl space-y-7">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-muted">Control room / Configuration</p>
-            <h1 className="mt-2 font-heading text-3xl font-bold text-green-deep">Admin Settings</h1>
-            <p className="mt-1 text-sm text-ink-muted">Usage policy and the legal retrieval knowledge index.</p>
-          </div>
-          <Link href="/admin" className="rounded-full border border-border px-4 py-2 text-sm font-semibold hover:bg-paper-dark">Back to Admin</Link>
-        </header>
+    <div className="space-y-6">
+      <div className="border-b border-border pb-4">
+        <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink">Settings & Profile</h1>
+        <p className="text-xs sm:text-sm font-sans text-ink-muted mt-1">
+          Manage administrator profile, password, theme, language, and active sessions.
+        </p>
+      </div>
 
-        {notice && (
-          <div role="status" className={`rounded-lg border p-4 text-sm ${notice.type === 'success' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-rose-300 bg-rose-50 text-rose-900'}`}>
-            {notice.text}
-          </div>
-        )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <form onSubmit={handleSaveProfile} className="p-6 rounded-xl border border-border bg-paper-light space-y-4">
+          <h2 className="font-heading text-lg font-bold text-ink border-b border-border pb-2">Profile & Password</h2>
 
-        <section className="rounded-xl border border-border bg-paper-light p-5 shadow-xs sm:p-7">
-          <div className="mb-6 border-b border-border pb-4">
-            <h2 className="font-heading text-xl font-bold text-green-deep">Usage Limits</h2>
-            <p className="mt-1 text-sm text-ink-muted">Applied per account; daily counters reset at 00:00 UTC.</p>
+          <FormField label="Display Name" htmlFor="adm-name">
+            <input
+              id="adm-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper text-sm text-ink"
+            />
+          </FormField>
+
+          <FormField label="Email / Username" htmlFor="adm-email" hint="Primary identifier managed by Super Admin seed">
+            <input
+              id="adm-email"
+              type="text"
+              value={email}
+              disabled
+              className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper-dark text-sm font-mono text-ink-muted"
+            />
+          </FormField>
+
+          <div className="pt-2 border-t border-border space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-sans font-semibold text-ink">Change Password</span>
+              <button
+                type="button"
+                onClick={() => setShowPasswords((p) => !p)}
+                className="text-xs font-sans text-green-deep hover:underline cursor-pointer"
+              >
+                {showPasswords ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            <FormField label="Current Password" htmlFor="adm-cur-pwd">
+              <input
+                id="adm-cur-pwd"
+                type={showPasswords ? 'text' : 'password'}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper text-sm"
+              />
+            </FormField>
+            <FormField label="New Password" htmlFor="adm-new-pwd" hint={passwordStrength}>
+              <input
+                id="adm-new-pwd"
+                type={showPasswords ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper text-sm"
+              />
+            </FormField>
+            <FormField label="Confirm New Password" htmlFor="adm-conf-pwd">
+              <input
+                id="adm-conf-pwd"
+                type={showPasswords ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-border bg-paper text-sm"
+              />
+            </FormField>
           </div>
-          {loading ? (
-            <p className="py-8 text-center text-sm text-ink-muted">Loading settings…</p>
-          ) : (
-            <form onSubmit={saveLimits} className="space-y-6">
-              <div className="grid gap-5 sm:grid-cols-2">
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2.5 rounded-lg bg-[#181c20] text-[#f5f0e8] text-xs font-sans font-semibold cursor-pointer disabled:opacity-50 min-h-[44px]"
+          >
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        </form>
+
+        <div className="space-y-6">
+          <div className="p-6 rounded-xl border border-border bg-paper-light space-y-4">
+            <h2 className="font-heading text-lg font-bold text-ink border-b border-border pb-2">Preferences</h2>
+            <div className="space-y-2">
+              <span className="block text-xs font-sans font-semibold text-ink">Theme</span>
+              <div className="grid grid-cols-2 gap-2">
                 {([
-                  ['questionsPerMinute', 'Questions per minute', 1, 120, 1],
-                  ['questionsPerDay', 'Questions per day', 1, 1000, 1],
-                  ['maxOutputTokens', 'Maximum output tokens', 100, 4096, 50],
-                  ['dailyTokenBudget', 'Daily token budget', 1000, 1000000, 5000],
-                ] as const).map(([key, label, min, max, step]) => (
-                  <label key={key} className="space-y-2 text-sm font-semibold">
-                    <span>{label}</span>
-                    <input
-                      type="number"
-                      min={min}
-                      max={max}
-                      step={step}
-                      required
-                      value={limits[key]}
-                      onChange={(event) => setLimits(current => ({ ...current, [key]: Number(event.target.value) }))}
-                      className="w-full rounded-lg border border-border bg-paper px-3 py-2.5 font-mono text-sm outline-none focus:border-brass focus:ring-2 focus:ring-brass/20"
-                    />
-                  </label>
+                  { id: 'light', label: 'Light' },
+                  { id: 'dark', label: 'Dark' },
+                ] as Array<{ id: WorkspaceTheme; label: string }>).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTheme(t.id)}
+                    className={`py-2 px-3 rounded-lg border text-xs font-sans font-semibold cursor-pointer min-h-[44px] ${
+                      theme === t.id ? 'bg-[#181c20] text-[#f5f0e8] border-[#181c20]' : 'bg-paper text-ink border-border'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
                 ))}
               </div>
-              <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
-                <button type="button" disabled={!isDirty || saving} onClick={() => setLimits(initialLimits)} className="rounded-full border border-border px-4 py-2 text-sm font-semibold disabled:opacity-40">
-                  Discard
+            </div>
+
+            <div className="space-y-2">
+              <span className="block text-xs font-sans font-semibold text-ink">Language</span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`py-2 px-3 rounded-lg border text-xs font-sans font-semibold cursor-pointer min-h-[44px] ${
+                    lang === 'en' ? 'bg-[#181c20] text-[#f5f0e8] border-[#181c20]' : 'bg-paper text-ink border-border'
+                  }`}
+                >
+                  English
                 </button>
-                <button type="submit" disabled={!isDirty || saving} className="rounded-full bg-green-deep px-5 py-2 text-sm font-semibold text-paper disabled:opacity-40">
-                  {saving ? 'Saving…' : 'Save settings'}
+                <button
+                  type="button"
+                  onClick={() => setLang('bn')}
+                  className={`py-2 px-3 rounded-lg border text-xs font-sans font-semibold cursor-pointer min-h-[44px] ${
+                    lang === 'bn' ? 'bg-[#181c20] text-[#f5f0e8] border-[#181c20]' : 'bg-paper text-ink border-border'
+                  }`}
+                >
+                  বাংলা
                 </button>
               </div>
-            </form>
-          )}
-        </section>
-
-        <section id="rag-knowledge" className="scroll-mt-24 rounded-xl border border-border bg-paper-light p-5 shadow-xs sm:p-7">
-          <div className="mb-6 flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-            <div>
-              <h2 className="font-heading text-xl font-bold text-green-deep">RAG Legal Knowledge</h2>
-              <p className="mt-1 text-sm text-ink-muted">Seed Qdrant from an approved JSON or JSONL source corpus.</p>
             </div>
-            <span className={`rounded-full border px-3 py-1 font-mono text-xs ${ragStatus?.exists ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
-              {ragStatus ? `${ragStatus.points.toLocaleString()} indexed passages` : 'Index unavailable'}
-            </span>
+
+            <div className="pt-2 border-t border-border space-y-2 text-xs font-sans">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={emailAlerts} onChange={(e) => setEmailAlerts(e.target.checked)} />
+                <span>System quota & error alerts</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={securityAlerts} onChange={(e) => setSecurityAlerts(e.target.checked)} />
+                <span>Admin sign-in & suspension notifications</span>
+              </label>
+            </div>
           </div>
 
-          <p className="mb-4 text-sm text-ink-muted">
-            Collection: <code className="rounded bg-paper px-1.5 py-0.5">{ragStatus?.collection ?? 'QDRANT_LEGAL_COLLECTION'}</code>
-          </p>
-          <button type="button" disabled={seeding || loading} onClick={() => void seedDefaultCorpus()} className="mb-4 rounded-full bg-green-deep px-4 py-2 text-sm font-semibold text-paper disabled:opacity-50">
-            {seeding ? 'Seeding Qdrant…' : 'Seed Qdrant now (Sections 23–25)'}
-          </button>
-          <label className="block rounded-lg border-2 border-dashed border-border bg-paper p-5 text-sm">
-            <span className="mb-2 block font-semibold text-ink">Choose legal corpus (.json or .jsonl, up to 8 MB)</span>
-            <input type="file" accept=".json,.jsonl,application/json" disabled={seeding} onChange={seedCorpus} className="block w-full text-sm" />
-          </label>
-          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
-            The bundled starter includes verified Registration Act Sections 23–25, including the current three-month Section 23 period and Section 25 exception. For broader coverage, upload an approved JSON/JSONL corpus with verbatim text, law title, section, jurisdiction and official URLs. Placeholder text is rejected; the UI citation catalog is not a RAG source.
-          </p>
-          {ragError && <p role="alert" className="mt-3 text-sm text-rose-800">{ragError}</p>}
-          {seeding && <p role="status" className="mt-3 text-sm text-ink-muted">Validating and indexing corpus…</p>}
-          {!loading && !ragStatus && <p className="mt-3 text-xs text-amber-900">Configure `QDRANT_URL` and `QDRANT_API_KEY` on the backend to connect the knowledge index.</p>}
-        </section>
+          <div className="p-6 rounded-xl border border-border bg-paper-light space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-lg font-bold text-ink">Active Sessions</h2>
+              {sessions.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleRevokeOtherSessions}
+                  className="text-xs font-sans font-semibold text-vermillion hover:underline cursor-pointer"
+                >
+                  Sign out other sessions
+                </button>
+              )}
+            </div>
+            {sessions.length === 0 ? (
+              <p className="text-xs font-sans text-ink-muted">Current browser session active via httpOnly cookie.</p>
+            ) : (
+              <div className="space-y-2">
+                {sessions.map((s) => (
+                  <div key={s.id} className="p-2.5 rounded-lg border border-border bg-paper flex items-center justify-between text-xs font-mono">
+                    <span className="truncate max-w-[200px]">{s.id}</span>
+                    <span className="text-green-deep font-sans font-semibold">{s.current ? 'Current' : 'Active'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmSaveOpen}
+        title="Save Administrator Settings?"
+        description="Are you sure you want to update your administrator profile or password?"
+        confirmLabel="Yes, Save Changes"
+        loading={saving}
+        onConfirm={async () => {
+          await executeSaveProfile();
+          setConfirmSaveOpen(false);
+        }}
+        onCancel={() => setConfirmSaveOpen(false)}
+      />
     </div>
   );
 }

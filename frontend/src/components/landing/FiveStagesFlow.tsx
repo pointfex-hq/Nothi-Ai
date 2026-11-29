@@ -234,7 +234,7 @@ export function FiveStagesFlow({ stages }: FiveStagesFlowProps) {
       icon: '📄',
       srs: 'FR-1.1',
       pill: 'Deed Normalization',
-      liveStat: 'Deed + RS Khatian + NID (15 MB Max)',
+      liveStat: 'Deed + RS Khatian + NID (5 MB Max)',
     },
     {
       x: 355,
@@ -267,7 +267,7 @@ export function FiveStagesFlow({ stages }: FiveStagesFlowProps) {
       icon: '📜',
       srs: 'FR-4.1',
       pill: 'Corpus Filter',
-      liveStat: 'Grounded: verified statutory sources',
+      liveStat: 'Grounded: 28 Verified Statutory Sections',
     },
     {
       x: 1090,

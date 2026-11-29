@@ -7,8 +7,8 @@ export function Footer() {
   const pathname = usePathname();
   const { lang } = useLang();
 
-  // Suppress footer on dedicated chat page to give full 100dvh height without collisions
-  if (pathname === '/chat') {
+  // Suppress footer inside dedicated /chat, /admin/*, and /dashboard/* layouts
+  if (pathname === '/chat' || pathname.startsWith('/admin') || pathname.startsWith('/dashboard')) {
     return null;
   }
 
