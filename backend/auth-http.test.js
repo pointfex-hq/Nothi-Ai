@@ -194,6 +194,15 @@ test('password and Google auth, sessions, admin moderation and usage', async t =
   };
   await request('admin/settings', 400, { method: 'PUT', body: { ...settings, maxOutputTokens: 0 }, cookie: root.cookie });
   await request('admin/settings', 200, { method: 'PUT', body: settings, cookie: root.cookie });
+  await request('user/trial-request', 400, { method: 'POST', cookie: google.cookie, body: { reason: 'short' } });
+  await request('user/trial-request', 200, {
+    method: 'POST', cookie: google.cookie, body: { reason: 'I need to vet property deeds for my chamber.' },
+  });
+  const approvedTrial = await request(userRoute + '/trial-decision', 200, {
+    method: 'POST', cookie: root.cookie, body: { decision: 'approved', messageAllowance: 100 },
+  });
+  assert.equal(approvedTrial.trialStatus, 'approved');
+  assert.equal(approvedTrial.messageAllowance, 100);
   const chat = await request('chats', 201, { method: 'POST', body: { title: 'Moderation test' }, cookie: google.cookie });
   assert.ok(chat.id);
   const documentAnswer = await request('ask', 200, { method: 'POST', cookie: google.cookie, body: {
